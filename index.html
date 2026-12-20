@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERCOT Trading System</title>
+<meta name="color-scheme" content="light dark">
+<script id="market-theme">
+  // Set the palette before the stylesheet and embedded market data load.
+  (() => {
+    const key = 'ercot.market-desk.theme';
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    let choice = 'dark';
+    try {
+      const saved = window.localStorage.getItem(key);
+      if (['light', 'dark', 'system'].includes(saved)) choice = saved;
+    } catch {
+      // Local files can run without storage access.
+    }
+    const apply = () => {
+      document.documentElement.dataset.theme =
+        choice === 'system' ? (system.matches ? 'dark' : 'light') : choice;
+      document.querySelectorAll('[data-appearance]').forEach((button) => {
+        button.setAttribute('aria-pressed', String(button.dataset.appearance === choice));
+      });
+    };
+    apply();
+    system.addEventListener('change', apply);
+    document.addEventListener('DOMContentLoaded', () => {
+      apply();
+      document.querySelectorAll('[data-appearance]').forEach((button) => {
+        button.addEventListener('click', () => {
+          choice = button.dataset.appearance;
+          apply();
+          try {
+            window.localStorage.setItem(key, choice);
+          } catch {
+            // The selected appearance still works in this tab.
+          }
+        });
+      });
+    });
+  })();
+</script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="public-showcase public-site">
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+<symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+<symbol id="ic-moon" viewBox="0 0 24 24"><path d="M20.8 14A9 9 0 0 1 10 3.2 9 9 0 1 0 20.8 14Z"/></symbol>
+<symbol id="ic-device" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M12 17v3m-4 0h8"/></symbol>
+<symbol id="ic-chart" viewBox="0 0 24 24"><path d="M3 4v16h18M6 14l4-5 4 3 6-8"/></symbol>
+<symbol id="ic-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2 20v-1a6 6 0 0 1 6-6h2a6 6 0 0 1 6 6v1M16 5a3.4 3.4 0 0 1 .4 6.6M18 14a5 5 0 0 1 4 5v1"/></symbol>
+<symbol id="ic-book" viewBox="0 0 24 24"><path d="M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14"/></symbol>
+<symbol id="ic-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4M17 3v4M3 10h18M8 14h1m3 0h1m3 0h.1M8 17h1m3 0h1"/></symbol>
+<symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l4 2.2"/></symbol>
+<symbol id="ic-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></symbol>
+<symbol id="ic-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+<symbol id="ic-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="ic-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="ic-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="ic-sort" viewBox="0 0 24 24"><path d="M8 20V4L4 8m12-4v16l4-4"/></symbol>
+<symbol id="ic-hub" viewBox="0 0 24 24"><path d="m6 7 11 4-9 6M6 7l2 10"/><circle cx="5" cy="6" r="3"/><circle cx="18" cy="11" r="3"/><circle cx="8" cy="18" r="3"/></symbol>
+<symbol id="ic-zone" viewBox="0 0 24 24"><path d="m3 5 6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/></symbol>
+<symbol id="ic-node" viewBox="0 0 24 24"><path d="m14 2-11 12h8l-1 8 11-13h-8z"/></symbol>
+<symbol id="ic-model" viewBox="0 0 24 24"><path d="M4 18 9 12l4 3 7-9M4 6h4m-4 4h2m12 8h2m-6 0h2"/></symbol>
+</defs></svg>
+<header class="masthead"><div class="mast-wrap">
+  <div class="brand"><svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true">
+    <defs><linearGradient id="insignia" x2=".85" y2="1"><stop stop-color="#b37e32"/><stop offset=".52" stop-color="#ffdf93"/><stop offset="1" stop-color="#c28f42"/></linearGradient></defs>
+    <path fill="url(#insignia)" fill-rule="evenodd" d="M20 0 37.4 10v20L20 40 2.6 30V10zm0 3.8L5.9 11.9v16.2L20 36.2l14.1-8.1V11.9zM23.8 6 9 22.4h10l-3.2 11.3L31 17.2H20.9z"/>
+  </svg><span>ERCOT <b>Trading System</b></span></div>
+  <nav class="view-nav" aria-label="Market view">
+    <button type="button" id="model-tab" aria-controls="model-view" aria-current="page"><svg aria-hidden="true" class="icon"><use href="#ic-model"/></svg> <span>Trading<span class="wide-label"> system</span></span></button>
+    <button type="button" id="auction-tab" aria-controls="auction-view"><svg aria-hidden="true" class="icon"><use href="#ic-chart"/></svg> <span>Hourly<span class="wide-label"> auction</span></span></button>
+    <button type="button" id="position-tab" aria-controls="workspace"><svg aria-hidden="true" class="icon"><use href="#ic-people"/></svg> <span><span class="wide-label">Participant </span>positioning</span></button>
+  </nav>
+  <div class="mast-tools">
+    <div class="appearance segmented" role="group" aria-label="Appearance">
+      <button type="button" data-appearance="light" aria-label="Light" title="Light theme"><svg aria-hidden="true" class="icon"><use href="#ic-sun"/></svg><span>Light</span></button>
+      <button type="button" data-appearance="dark" aria-label="Dark" title="Dark theme"><svg aria-hidden="true" class="icon"><use href="#ic-moon"/></svg><span>Dark</span></button>
+      <button type="button" data-appearance="system" aria-label="Use system appearance" title="Use system appearance"><svg aria-hidden="true" class="icon"><use href="#ic-device"/></svg></button>
+    </div>
+    <button type="button" class="method-link" id="model-method-open" aria-label="Methodology" title="Methodology"><svg aria-hidden="true" class="icon"><use href="#ic-book"/></svg> Methodology</button>
+    <button type="button" class="method-link" id="source-open" aria-label="Sources" title="Sources" hidden><svg aria-hidden="true" class="icon"><use href="#ic-book"/></svg> Sources</button>
+    <button type="button" class="method-link" id="method-open" aria-label="Methodology &amp; sources" title="Methodology &amp; sources" hidden><svg aria-hidden="true" class="icon"><use href="#ic-book"/></svg> Methodology</button>
+  </div>
+</div></header>
+<main class="shell" id="model-view">
+  <div class="topline">
+    <div class="page-heading"><div class="product-label">ERCOT Wholesale Power · Offers, Bids &amp; Ancillary Services</div><h1>ERCOT Trading System</h1>
+      <div class="feed-detail"><span id="model-status" role="status"></span><span id="model-stamp"></span></div>
+    </div>
+    <div class="auction-filters">
+      <div class="picker"><label for="model-date">Delivery date</label><div class="date-box">
+        <button class="step" id="model-prev" aria-label="Previous delivery date"><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg></button>
+        <div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-cal"/></svg><select id="model-date"></select></div>
+        <button class="step" id="model-next" aria-label="Next delivery date"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
+      </div></div>
+      <div class="picker"><label for="model-leg">Sleeve</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-model"/></svg><select id="model-leg">
+        <option value="all">All sleeves</option>
+        <option value="energy_offer">Energy Offers</option>
+        <option value="energy_bid">Energy Bids (Spike Hedge)</option>
+        <option value="as_offer">Ancillary Services</option>
+      </select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
+      <div class="picker" id="model-hour-control"><label for="model-hour">Hour ending · CT</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-clock"/></svg><select id="model-hour"></select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
+    </div>
+  </div>
+  <div id="model-content" hidden>
+    <div class="market-grid">
+      <section class="profile dark-panel" aria-labelledby="model-profile-title">
+        <div class="profile-top">
+          <div><h2 id="model-profile-title">Hourly expected vs. actual P&amp;L</h2></div>
+          <div class="rt-nav">
+            <button type="button" id="model-latest-day">Latest day</button>
+            <div class="segmented" id="model-chart-mode" role="group" aria-label="Chart mode">
+              <button type="button" data-cmode="hourly" aria-pressed="true">Hourly P&amp;L</button>
+              <button type="button" data-cmode="cumulative" aria-pressed="false">Cumulative</button>
+            </div>
+          </div>
+        </div>
+        <div id="model-compare-prices" class="model-compare-prices">
+          <div><span id="model-kpi-1-label">Expected P&amp;L</span><strong id="model-kpi-1-value">—</strong></div>
+          <div><span id="model-kpi-2-label">Actual P&amp;L</span><strong id="model-kpi-2-value">—</strong></div>
+          <div><span id="model-kpi-3-label">Cleared · MW</span><strong id="model-kpi-3-value">—</strong></div>
+          <div><span id="model-kpi-4-label">§4.4.10 DAM Credit</span><strong id="model-kpi-4-value">—</strong></div>
+        </div>
+        <div id="model-fc-chart"></div>
+        <div class="profile-bottom"><div id="model-fc-legend"></div><span id="model-chart-axis-label">Hour ending · CT</span></div>
+        <div id="model-fc-tip" hidden></div>
+      </section>
+      <section class="panel hubs comparing model-hubs" aria-labelledby="model-hubs-title">
+        <div class="hub-title"><h2 id="model-hubs-title">Sleeve breakdown</h2><span id="model-hub-hour"></span></div>
+        <div class="hub-row model-hub-labels"><span>Sleeve / Scope</span><span>Cleared · MW</span><span>Expected</span><span>Actual</span></div>
+        <div id="model-list"></div>
+        <div class="model-hub-foot" id="model-hub-foot"></div>
+      </section>
+    </div>
+    <section class="panel ercot-credit-panel" id="model-ercot-panel" aria-labelledby="model-ercot-title">
+      <div class="ledger-head">
+        <div class="ledger-title">
+          <h2 id="model-ercot-title">Account &amp; Capital</h2>
+          <span id="model-ercot-protocol">Modeled $500k ERCOT Counter-Party paper account · Full protocol details in Methodology</span>
+        </div>
+        <span id="model-ercot-status" class="book-tag live">HEALTHY</span>
+      </div>
+      <div class="ercot-credit-grid public-capital-grid" id="model-ercot-grid"></div>
+      <p class="auction-note" id="model-ercot-note" hidden></p>
+    </section>
+    <section class="panel auction-panel" aria-labelledby="model-table-title">
+      <div class="ledger-head">
+        <div class="ledger-title"><h2 id="model-table-title">Hourly Portfolio Summary</h2><span id="model-row-count"></span></div>
+        <div class="ledger-actions">
+          <div class="segmented" id="model-book-view" role="group" aria-label="Portfolio view">
+            <button type="button" data-bview="hourly" aria-pressed="true">Hourly Portfolio</button>
+            <button type="button" data-bview="locations" aria-pressed="false">Book Locations</button>
+            <button type="button" data-bview="receipts" aria-pressed="false">Audit Receipts</button>
+          </div>
+          <button type="button" id="model-clear-hour" class="download" hidden><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg> All 24 hours</button>
+        </div>
+      </div>
+      <div class="table-wrap"><table class="auction-table model-auction-table public-table"><thead id="model-table-head"></thead><tbody id="model-table-rows"></tbody></table></div>
+      <p class="auction-note" id="model-table-note"></p>
+    </section>
+  </div>
+  <section class="public-disclaimer" aria-label="Important disclosures">
+    <h3>Important Disclosures &amp; Hypothetical Performance Notice</h3>
+    <p><strong>Hypothetical Paper Simulation Only:</strong> All figures on this page represent hypothetical paper simulations modeled against a $500,000 ERCOT Counter-Party account. Zero live capital is deposited or at risk, and zero orders are transmitted to ERCOT. Simulated paper trading cannot fully account for real-world market impact, auction liquidity shifts, operational outages, or counterparty financing costs.</p>
+    <p><strong>Regime Separation &amp; Sample Size:</strong> Offline out-of-sample replay (Dec 9–17, 2026) and prospective paper tracking (Dec 20, 2026 onward) are reported strictly separately with zero retrospective backfill. Pre-settlement prospective figures display ex-ante expected values until Real-Time settlement completes; early prospective observations represent a limited initial sample and do not establish long-run statistical significance or future returns.</p>
+    <p><strong>Public Data &amp; Informational Purpose Only:</strong> Settlement prices come exclusively from public ERCOT reports (<code>NP4-190-CD</code>, <code>NP6-905-CD</code>, <code>NP4-188-CD</code>, <code>NP6-331-CD</code>). This showcase is an independent quantitative research artifact provided solely for informational purposes and does not constitute investment, trading, or financial advice, nor an offer or solicitation to buy or sell any financial instrument or strategy.</p>
+  </section>
+  <footer class="source-foot"><span>ERCOT Trading System · Hypothetical paper research showcase · Public ERCOT settlement prices</span><span>All times Central</span></footer>
+</main>
+<dialog id="model-info" aria-labelledby="model-info-heading">
+  <div class="dialog-head"><h2 id="model-info-heading">Methodology</h2><button type="button" id="model-info-close" aria-label="Close method">×</button></div>
+  <div class="dialog-body">
+    <h3>Strategy overview (hypothetical paper simulation)</h3>
+    <ul>
+      <li><strong>Three-sleeve systematic power portfolio:</strong> Combines Day-Ahead <strong>Energy Offers</strong> (virtual DAM energy-only offers with dynamic local tail-risk filtering), cash-by-default <strong>Energy Bids</strong> (capped Real-Time spike convexity sleeve driven by Texas gas-hub regimes, gas-generator ramps, and battery exhaustion cliffs — holding 0 MW cash when no spike opportunity exists), and <strong>Ancillary Services</strong> (RTC+B five-product AS-only offers sized by risk-adjusted credit efficiency).</li>
+      <li><strong>Strict evidence separation:</strong> Live prospective paper tracking started <strong>Dec 20, 2026</strong>, with daily commitments cryptographically hashed before 09:30 AM Central (ahead of ERCOT’s 10:00 AM Central DAM close). Dec 18–19 are intentionally inactive with zero retrospective backfill. Offline out-of-sample replay (Dec 9–17, 2026) is tracked strictly separately from prospective paper totals.</li>
+    </ul>
+    <h3>Modeled ERCOT Nodal Protocol collateral ($500,000 paper account)</h3>
+    <ul>
+      <li><strong>Posted Financial Security (§16.16.1 / NPRR1165):</strong> Models a $500,000 posted Counter-Party account for DAM + RTM participation without CRR — split into a <strong>$200,000 mandatory Independent Amount (IA)</strong> locked inside <code>TPES</code> (untradable) and <strong>$300,000 working collateral</strong> backing <code>TPEA</code> and <code>ACLD</code>. All three sleeves comfortably stay under 2%–5% working collateral utilization.</li>
+      <li><strong>Pre-Market DAM Credit (§4.4.10 &amp; RTC+B):</strong> Strictly causal 30-day lookback at the 95th percentile of adverse Day-Ahead to Real-Time exposure for offers, plus full §4.4.10(1)(b) positive bid-cap and downside spread credit for Energy-Only Bids, evaluated ahead of each daily submission window.</li>
+      <li><strong>Ongoing Exposure &amp; Settlement Lag (§16.11.4.3 / NPRR1277 &amp; §9):</strong> Models financial-only <code>EAL_t</code> with 20-day rolling <code>RTLE</code> peak, 150% 7-day <code>RTLF</code>, OD+5 RTM Initial Statement lag (<code>RTLCNS</code>), OD+7 invoice cash lag (<code>OUT_t</code>), and 90% <code>ACLD</code> pre-market credit screening. Order quantities are constrained by empirical ERCOT market-depth caps in 0.1 MW MMS increments.</li>
+      <li><strong>Settlement &amp; Friction Assumptions:</strong> Energy-Only Offers settle on <code>(DA − RT − $0.15/MWh) × MW</code> and Energy-Only Bids settle on <code>(RT − DA − $0.15/MWh) × MW</code> when cleared at or below the bid cap, applying a conservative <strong>$0.15/MWh</strong> friction buffer as a proxy for occasional ERCOT RUC Capacity-Short uplift (§5.7.4.1) and execution costs. RTC+B Ancillary Services Offers settle on <code>(DAM MCPC − RTM MCPC) × MW</code> with <strong>$0.00/MW</strong> direct transaction fee.</li>
+    </ul>
+    <h3>Source, timing &amp; transparency policy</h3>
+    <p>This showcase uses public ERCOT settlement prices from <code>NP4-190-CD</code> (Day-Ahead SPP), <code>NP6-905-CD</code> (Real-Time SPP, averaging four 15-minute intervals per delivery hour), <code>NP4-188-CD</code> (Day-Ahead AS MCPC), and <code>NP6-331-CD</code> (Real-Time AS MCPC), plus public 60-day DAM disclosures (<code>NP3-966-ER</code>) for Participant Positioning. Automated updates publish hourly as ERCOT Real-Time settlement hours finalize.</p>
+    <p>For portfolio transparency, active ERCOT Hubs, Load Zones, Resource Nodes, and AS products are summarized in the <strong>Book Locations</strong> tab, and cryptographic SHA-256 pre-cutoff commitments are published in <strong>Audit Receipts</strong>. Raw EWS XML payloads and proprietary model signal scores remain omitted.</p>
+  </div>
+</dialog>
+<main class="shell" id="auction-view" hidden>
+  <div class="topline">
+    <div class="page-heading"><div class="product-label">Day-ahead market</div><h1>Hourly auction</h1>
+      <div class="feed-detail"><span id="auction-status" role="status"></span><span id="auction-stamp"></span></div>
+    </div>
+    <div class="auction-filters">
+      <div class="picker"><label for="auction-date">Delivery date</label><div class="date-box">
+        <button class="step" id="auction-prev" aria-label="Previous delivery date"><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg></button>
+        <div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-cal"/></svg><select id="auction-date"></select></div>
+        <button class="step" id="auction-next" aria-label="Next delivery date"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
+      </div></div>
+      <div class="picker"><label for="auction-point">Location</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-pin"/></svg><select id="auction-point"></select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
+      <div class="picker" id="auction-hour-control"><label for="auction-hour">Hour ending · CT</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-clock"/></svg><select id="auction-hour"></select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
+    </div>
+  </div>
+  <p id="feed-warning" role="status" hidden></p>
+  <div id="rt-strip" hidden>
+    <span id="rt-status" role="status"></span>
+    <div class="rt-nav"><button type="button" id="latest-rt">Latest RT</button><button type="button" id="latest-da">Latest DA</button><button type="button" id="refresh-rt">Refresh</button></div>
+  </div>
+  <div class="market-grid">
+    <section class="profile dark-panel" aria-labelledby="profile-title">
+      <div class="profile-top">
+        <div><h2 id="profile-title">Median clearing price</h2>
+          <div class="price-line"><strong id="profile-value">—</strong><span id="profile-unit"></span><span id="profile-change"></span></div>
+        </div>
+        <div class="segmented" role="group" aria-label="Chart series">
+          <button id="compare-toggle" data-series="compare" aria-pressed="false" hidden>DA vs RT</button><button data-series="price" aria-pressed="true">Price</button><button data-series="volume" aria-pressed="false">Volume</button>
+        </div>
+      </div>
+      <div id="compare-prices" hidden>
+        <div><span>Day-ahead</span><strong id="da-value"></strong></div>
+        <div><span>Real-time</span><strong id="rt-value"></strong></div>
+        <div><span>RT − DA</span><strong id="gap-value"></strong></div>
+      </div>
+      <div id="profile-chart"></div>
+      <div class="profile-bottom"><div id="profile-legend"></div><span>Hour ending · CT</span></div>
+      <div id="profile-tip" hidden></div>
+    </section>
+    <section class="panel hubs" aria-labelledby="hubs-title">
+      <div class="hub-title"><h2 id="hubs-title">Hub prices</h2><span id="hub-hour"></span></div>
+      <div class="hub-row hub-labels"><span>Trading hub</span><span>Day profile</span><span>$/MWh</span><span>1h change</span></div>
+      <div id="hub-list"></div>
+    </section>
+  </div>
+  <section class="panel auction-panel" aria-labelledby="ledger-title">
+    <div class="ledger-head">
+      <div class="ledger-title"><h2 id="ledger-title">Settlement points</h2><span id="row-count"></span></div>
+      <div class="ledger-actions">
+        <div class="segmented" id="groups" role="group" aria-label="Location type">
+          <button data-group="all" aria-pressed="true">All</button><button data-group="hub" aria-pressed="false">Hubs</button>
+          <button data-group="load_zone" aria-pressed="false">Load zones</button><button data-group="resource_node" aria-pressed="false">Nodes</button>
+        </div>
+        <button id="back-points" class="download" hidden><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg> All locations</button>
+        <button id="auction-export" aria-label="Export auction CSV" class="download"><svg aria-hidden="true" class="icon"><use href="#ic-download"/></svg> <span>Export CSV</span></button>
+      </div>
+    </div>
+    <div class="table-wrap"><table class="auction-table"><thead><tr>
+      <th scope="col"><button data-sort="0"><span id="auction-row-label">Location</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+      <th scope="col"><button data-sort="1">Price <span>$/MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+      <th scope="col" class="rt-col" hidden><button data-sort="4">RT <span>$/MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+      <th scope="col" class="rt-col" hidden><button data-sort="5">RT − DA <span>$/MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+      <th scope="col"><button data-sort="2">Bought <span>MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+      <th scope="col"><button data-sort="3">Sold <span>MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
+    </tr></thead><tbody id="auction-rows"></tbody></table></div>
+    <p class="auction-note rt-col" hidden>RT averages four quarter-hour settlement prices. RT − DA is positive when real-time exceeds day-ahead. Select a location for the full day. Hover over an RT cell to see its intervals.</p>
+    <p class="auction-note">“No row” means ERCOT omitted that location-hour. “No stored row” marks a missing warehouse observation. A reported zero appears as 0.</p>
+  </section>
+  <footer class="source-foot"><span>ERCOT day-ahead market · Public auction results</span><span>All times Central</span></footer>
+</main>
+<dialog id="source-info" aria-labelledby="source-heading">
+  <div class="dialog-head"><h2 id="source-heading">Auction sources</h2><button type="button" id="source-close" aria-label="Close sources">×</button></div>
+  <div class="dialog-body"><p id="auction-source-date"></p><ul id="auction-sources"></ul>
+    <div class="rt-col" hidden><h3>Real-time settlement prices</h3>
+    <p><a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP6-905-CD" rel="noreferrer" target="_blank">NP6-905-CD</a> comes from the local public warehouse. Each price uses four distinct quarters from the same location and Central delivery hour. The latest verified posting wins. The chart leaves a gap if a quarter is missing, has no verified posting time, or has conflicting prices at the same posting time.</p>
+    <p>For groups, DA vs RT compares medians on the same locations when both prices are available. The spread above the chart is the difference between those two medians. When no pair is complete, only the available DA median appears. Each table row shows the individual spread.</p></div>
+    <h3>Reading the chart</h3><p>The price line shows the median of reported settlement prices for the selected locations at each hour. A single location shows its own price. The comparison uses the preceding calendar day and matching hour, including repeated hours.</p>
+    <p>The volume view sums reported purchases and sales separately within the selected locations. These values describe the tracked points only. A missing row contributes no observation. Select a point to inspect its individual hours.</p>
+    <p>Hub sparklines show each hub’s prices on its own scale. Price changes are in dollars per MWh from the previous delivery interval. The first interval has no same-day comparison.</p>
+    <p>Public auction totals include all participants. Named awards appear separately in the 60-day disclosure.</p>
+    <p id="source-clock"></p>
+  </div>
+</dialog>
+<main class="shell" id="workspace">
+  <div class="topline">
+    <div><div class="product-label">Day-ahead market</div><h1>Participant positioning</h1><p class="intro" hidden><span id="period"></span></p><p class="intro" id="freshness"></p></div>
+    <div class="date-control"><label for="day-picker">Operating date <span>Central</span></label><div class="date-box">
+      <button class="step" id="day-prev" aria-label="Previous operating day" title="Previous operating day"><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg></button>
+      <input type="date" id="day-picker">
+      <button class="step" id="day-next" aria-label="Next operating day" title="Next operating day"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
+    </div></div>
+  </div>
+  <p id="load-error" class="empty" hidden></p>
+  <div class="workgrid" id="workgrid" hidden>
+    <aside class="panel overview" aria-label="Location overview">
+      <div class="aside-head"><div><h2>Locations</h2><p id="overview-count"></p></div>
+        <button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview-list">Choose location</button>
+      </div>
+      <button id="matrix-open" class="matrix-open" type="button">All locations × participant types <span aria-hidden="true">↗</span></button>
+      <div id="overview-list"><label class="toggle"><input id="only-opposite" type="checkbox"><span>Opposite sides only</span></label>
+        <div class="rail-head"><span>Location</span><span>Financial</span><span>Owners</span></div>
+        <div id="points" class="point-list"></div>
+        <div class="rail-note"><span class="op-mark" aria-hidden="true">⇄</span> Opposite sides <span class="divider">·</span> Signed net MWh</div>
+      </div>
+    </aside>
+    <div class="detail">
+      <section class="panel focus dark-panel" aria-labelledby="focus-title">
+        <div class="focus-top"><div><div class="point-id" id="point-identity"></div><h2 id="focus-title"></h2></div><span id="alignment" class="alignment"></span></div>
+        <div class="metrics">
+          <div class="metric"><div class="metric-label"><i class="dot financial"></i>Financial traders</div><div class="number" id="fin-net"></div><div class="metric-sub" id="fin-count"></div></div>
+          <div class="metric"><div class="metric-label"><i class="dot owners"></i>Asset owners</div><div class="number" id="owner-net"></div><div class="metric-sub" id="owner-count"></div></div>
+          <div class="metric coverage"><div class="metric-label">Reviewed volume</div><div class="number" id="coverage"></div><div class="metric-sub" id="coverage-detail"></div><div class="coverage-line"><i id="coverage-fill"></i></div></div>
+        </div>
+        <p class="focus-note" id="alignment-note"></p>
+      </section>
+      <section class="panel trend" aria-labelledby="trend-title">
+        <div class="panel-head"><div><h2 id="trend-title">Daily net MWh</h2><p id="trend-period"></p></div>
+          <div class="segmented" role="group" aria-label="Trend period"><button data-window="30" aria-pressed="true">30D</button><button data-window="90" aria-pressed="false">90D</button><button data-window="365" aria-pressed="false">1Y</button></div></div>
+        <div class="legend"><span><i class="swatch financial"></i>Financial traders</span><span><i class="swatch owners"></i>Asset owners</span><span class="gap-key">Gap = no active book</span></div>
+        <div class="chart" id="chart"></div><div id="chart-tip" class="chart-tip" hidden></div>
+        <div class="history-nav"><label for="opposite-days">Opposite-side days <span id="opposite-count"></span></label><select id="opposite-days"></select></div>
+      </section>
+      <section class="panel breakdown" aria-labelledby="breakdown-title">
+        <div class="panel-head"><div><h2 id="breakdown-title">Participant types</h2><p>Energy bids bought and energy-only offers sold for the selected day.</p></div><span class="unit">MWh</span></div>
+        <details class="type-guide">
+          <summary>What do the participant types mean?</summary>
+          <p>ERCOT identifies the Qualified Scheduling Entity (QSE) that submitted each award. We group its book by the documented business of that entity. A QSE can buy and sell on the same day. Positive net MWh means it bought more than it sold.</p>
+          <dl>
+            <dt>Financial trader</dt><dd>Trades for its own account or specializes in virtual power trades. Wolfram Trading US is one example.</dd>
+            <dt>Asset owner</dt><dd>The named company owns generation. NRG Texas Power is one example. An energy-only award does not identify which plant ran.</dd>
+            <dt>Retail/load</dt><dd>Serves electricity demand for customers or its own operations. Buying in the day-ahead market can cover expected consumption.</dd>
+            <dt>Merchant/dealer</dt><dd>Buys, sells or markets wholesale power. A merchant such as Citadel Energy Marketing can handle physical supply and customer transactions.</dd>
+            <dt>Mixed/agent</dt><dd>Schedules for multiple decision-makers or manages a combined portfolio. Luminant Energy manages both generation and retail supply.</dd>
+            <dt>Unresolved</dt><dd>The available evidence does not establish a role for that QSE on the selected date. Its buys and sells still count.</dd>
+          </dl>
+          <p>Select a participant book to see the evidence. An award alone does not reveal its customer, counterparty or trading motive.</p>
+        </details>
+        <div class="table-wrap"><table class="metric-table"><thead><tr><th scope="col">Participant type</th><th scope="col">Active QSEs</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net</th></tr></thead><tbody id="type-rows"></tbody><tfoot id="type-total"></tfoot></table></div>
+      </section>
+      <section id="books-section" class="panel books" aria-labelledby="books-title">
+        <div class="panel-head"><div><h2 id="books-title">Participant books</h2><p>Select a QSE to inspect its registered name and classification evidence.</p></div><button type="button" id="book-download" class="download"><svg aria-hidden="true" class="icon"><use href="#ic-download"/></svg> Download CSV</button></div>
+        <div class="books-tools"><label class="searchbox"><span class="sr-only">Find a participant by name or code</span><input id="book-search" type="search" placeholder="Search name or QSE code"></label>
+          <label><span class="sr-only">Participant type</span><select id="book-type"></select></label>
+          <label><span class="sr-only">Position direction</span><select id="book-side"><option value="all">All sides</option><option value="buy">Net buyers</option><option value="sell">Net sellers</option><option value="flat">Active flat</option><option value="inactive">Zero awards</option></select></label>
+        </div>
+        <div class="table-wrap"><table class="book-table"><thead><tr><th scope="col">Registered participant / QSE</th><th scope="col">Type</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net MWh</th></tr></thead><tbody id="book-rows"></tbody></table></div>
+        <div class="book-footer"><span id="book-count"></span><button id="more-books" type="button" hidden>Show more</button></div>
+      </section>
+    </div>
+  </div>
+  <footer class="source-foot">Source <a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP3-966-ER" target="_blank" rel="noopener noreferrer">ERCOT 60-Day DAM Disclosure Reports</a><span>Retrospective classification · Public award data</span></footer>
+</main>
+
+<dialog id="info"><div class="dialog-head"><h2 id="info-heading"></h2><button type="button" id="info-close" aria-label="Close dialog">×</button></div><div class="dialog-body" id="info-body"></div></dialog>
+<noscript><p>ERCOT Trading System uses JavaScript to render public ERCOT market and simulation data.</p></noscript>
+<script>window.ERCOT_PUBLIC_SITE=true;window.ERCOT_SNAPSHOT=true;window.ERCOT_RT_BASE="./rt/";</script>
+<script src="model-data.js"></script>
+<script src="hourly-market.js"></script>
+<script src="hourly-history.js"></script>
+<script src="participant-data.js"></script>
+<script src="app.js"></script>
+<script src="auction-view.js"></script>
+<script src="public-showcase.js"></script>
+</body>
+</html>

@@ -1,0 +1,988 @@
+// ERCOT hourly auction view (public DA & RT settlement point prices and volumes).
+(() => {
+  'use strict';
+  const el = (id) => document.getElementById(id);
+  const points = window.DATA?.points || [];
+  const products = [
+    ['NP4-190-CD', 'Prices'],
+    ['NP4-192-CD', 'Energy bought'],
+    ['NP4-193-CD', 'Energy sold'],
+  ];
+  const date = el('auction-date'),
+    point = el('auction-point'),
+    hour = el('auction-hour');
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  });
+  const chicagoDay = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+  const price = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  const volume = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
+  let data,
+    live,
+    history = {},
+    followLatest = true,
+    loading = false;
+  function show(view) {
+    const auction = view === 'auction';
+    const positioning = view === 'positioning';
+    const model = view === 'model';
+    const pub = Boolean(window.ERCOT_PUBLIC_SITE);
+    const title = model
+      ? (pub ? 'ERCOT Trading System' : 'Specialist Book · 3-Sleeve')
+      : positioning
+        ? 'Participant positioning'
+        : pairedView
+          ? 'Hourly auction'
+          : 'Hourly auction';
+    document.title = pub
+      ? (model ? 'ERCOT Trading System' : title + ' · ERCOT Trading System')
+      : title + ' · ERCOT Market Desk';
+    el('auction-view').hidden = !auction;
+    el('workspace').hidden = !positioning;
+    const modelView = el('model-view');
+    if (modelView) modelView.hidden = !model;
+    el('method-open').hidden = !positioning;
+    el('source-open').hidden = !auction;
+    const modelMethod = el('model-method-open');
+    if (modelMethod) modelMethod.hidden = !model;
+    for (const [id, active] of [
+      ['auction-tab', auction],
+      ['position-tab', positioning],
+      ['model-tab', model],
+    ]) {
+      const btn = el(id);
+      if (!btn) continue;
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    }
+    if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
+    if (auction && chartState) window.requestAnimationFrame(drawProfile);
+  }
+  function navigate() {
+    if (location.hash === '#positioning') show('positioning');
+    else if (location.hash === '#model') show('model');
+    else if (location.hash === '#auction') show('auction');
+    else show(window.ERCOT_PUBLIC_SITE ? 'model' : 'auction');
+  }
+  el('auction-tab').onclick = () => {
+    location.hash = 'auction';
+    navigate();
+  };
+  el('position-tab').onclick = () => {
+    location.hash = 'positioning';
+    navigate();
+  };
+  const modelTab = el('model-tab');
+  if (modelTab) {
+    modelTab.onclick = () => {
+      location.hash = 'model';
+      navigate();
+    };
+  }
+  window.addEventListener('hashchange', navigate);
+  point.replaceChildren(new Option('All 19 locations', ''), ...points.map((p) => new Option(p.name, p.code)));
+  function hourLabel(h) {
+    return h.slice(0, 2) + ':00' + (h.endsWith('R') ? ' (repeated)' : '');
+  }
+  // Resolve the Chicago afternoon on each calendar date, including across DST weekends.
+  function marketSchedule(now) {
+    const day = chicagoDay.format(now);
+    const noon = new Date(day + 'T12:00:00Z');
+    const shift = (d) => new Date(noon.getTime() + d * 86400000).toISOString().slice(0, 10);
+    const atRelease = (d) => {
+      const utc = Date.parse(d + 'T13:30:00Z');
+      const part = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/Chicago',
+        timeZoneName: 'shortOffset',
+      })
+        .formatToParts(new Date(utc))
+        .find((p) => p.type === 'timeZoneName');
+      return utc - Number(part.value.replace('GMT', '')) * 3600000;
+    };
+    const after = now.getTime() >= atRelease(day);
+    return {
+      due: atRelease(after ? day : shift(-1)),
+      next: atRelease(after ? shift(1) : day),
+      target: after ? shift(1) : day,
+    };
+  }
+  // A native ZIP edition supersedes the warehouse extract for the same product and day.
+  function combine() {
+    const merged = { ...history };
+    for (const [d, files] of Object.entries(live?.days || {})) merged[d] = { ...history[d], ...files };
+    if (Object.keys(merged).length) data = { ...live, days: merged, errors: live?.errors || {} };
+    render();
+  }
+  const light = '#f6c876',
+    muted = '#b6ada6',
+    violet = '#beb2ff';
+  const datestr = new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const dayText = (d) => datestr.format(new Date(d + 'T12:00Z'));
+  const dayBefore = (d) => new Date(Date.parse(d + 'T12:00Z') - 86400000).toISOString().slice(0, 10);
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  const signed = new Intl.NumberFormat('en-US', {
+    signDisplay: 'exceptZero',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+  const klass = { hub: 'hub', load_zone: 'zone', resource_node: 'node' };
+  const pairedView = Boolean(window.ERCOT_DESK || window.ERCOT_RT_DAYS || window.ERCOT_RT_BASE);
+  const rtColor = '#f68b80';
+  const quoted = new Intl.NumberFormat('en-US', {
+    style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6,
+  });
+  const rt = { day: '', packet: null, request: null, failed: false, follow: true };
+  const rtAt = (code, h) => rt.packet?.points?.[code]?.[h];
+  const spread = (da, real) =>
+    Number.isFinite(da) && Number.isFinite(real) ? Math.round((real - da) * 1e8) / 1e8 : null;
+  const deltaClass = (d) => d > 0 ? 'positive' : d < 0 ? 'negative' : '';
+  const precise = new Intl.NumberFormat('en-US', {
+    signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 6,
+  });
+  const shortClock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
+  });
+  function medianOf(a) {
+    const v = a.filter(Number.isFinite).sort((a,b) => a-b);
+    return { n: v.length, value: v.length ? (v[Math.floor((v.length-1)/2)] + v[Math.floor(v.length/2)]) / 2 : null };
+  }
+  function matched(day, h, selected) {
+    const pairs = selected.map((p) => [at(day, 0, p.code, h), rtAt(p.code, h)?.price]);
+    const both = pairs.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+    return [medianOf((both.length ? both : pairs).map((r) => r[0])), medianOf(both.map((r) => r[1]))];
+  }
+  function rtMissing(q, h) {
+    if (q?.conflict) return 'Conflict';
+    if (q) return q.quarters.filter(Number.isFinite).length + '/4 intervals';
+    if (rt.failed && !rt.packet) return 'Offline';
+    if (!rt.packet) return 'Loading';
+    const now = window.ERCOT_SNAPSHOT && rt.packet?.checked ? new Date(rt.packet.checked) : new Date(), today = chicagoDay.format(now);
+    const current = +new Intl.DateTimeFormat('en-US',{hour:'2-digit',hourCycle:'h23',timeZone:'America/Chicago'}).format(now);
+    return date.value > today || (date.value === today && Number(h.slice(0,2)) > current) ? 'Pending' : 'No data';
+  }
+  function lastRT(slots) {
+    return slots.filter((h) => points.some((p) => Number.isFinite(rtAt(p.code,h)?.price))).at(-1);
+  }
+  async function fetchRT(d, force=false) {
+    if (!pairedView || !d || (rt.day === d && (!force || rt.request))) return;
+    rt.request?.abort();
+    if (d !== rt.day) rt.packet = null;
+    rt.day = d;
+    rt.failed = false;
+    const request = new AbortController();
+    rt.request = request;
+    const timer = setTimeout(() => request.abort(), 22000);
+    try {
+      let packet;
+      if (window.ERCOT_RT_DAYS) {
+        packet = await Promise.resolve(window.ERCOT_RT_DAYS[d] || { day: d, points: {} });
+      } else if (window.ERCOT_RT_BASE) {
+        const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json', {cache:'no-cache',signal:request.signal});
+        if (res.status === 404) {
+          packet = { day: d, points: {} };
+        } else {
+          if (!res.ok) throw new Error('Price feed unavailable');
+          packet = await res.json();
+        }
+      } else {
+        const res = await fetch('/api/rt?day=' + encodeURIComponent(d), {cache:'no-store',signal:request.signal});
+        if (!res.ok) throw new Error('Price feed unavailable');
+        packet = await res.json();
+      }
+      if (request !== rt.request || packet.day !== d || !packet.points) throw new Error('Invalid RT day');
+      rt.packet = packet;
+    } catch {
+      if (rt.request === request) rt.failed = true;
+    } finally {
+      clearTimeout(timer);
+      if (rt.request === request) {
+        rt.request = null;
+        render();
+      }
+    }
+  }
+  function rtSummary(slots, selected) {
+    const last = lastRT(slots);
+    const n = selected.filter((p) => Number.isFinite(rtAt(p.code, hour.value)?.price)).length;
+    const fullHours = slots.filter((h) => selected.every((p) => Number.isFinite(rtAt(p.code,h)?.price))).length;
+    const msg = rt.failed ? (rt.packet ? 'RT refresh failed · last reading shown' : 'RT unavailable · DA remains available')
+      : !rt.packet ? 'Loading real-time prices…'
+      : last ? 'Latest RT · HE ' + last + ' CT'
+      : date.value >= chicagoDay.format(new Date()) ? 'Awaiting real-time prices' : 'No complete RT hours';
+    const stamp = rt.packet?.checked ? (window.ERCOT_SNAPSHOT ? clock : shortClock).format(new Date(rt.packet.checked)) : '';
+    const coverage = (last === hour.value ? '' : 'HE ' + hour.value + ' · ') + n + '/' + selected.length + ' locations';
+    el('rt-status').textContent = msg + (rt.packet ? '  ·  ' + coverage : '')
+      + (rt.packet && date.value < chicagoDay.format(new Date()) ? '  ·  ' + fullHours + '/' + slots.length + ' complete hours' : '')
+      + (stamp ? '  ·  ' + (window.ERCOT_SNAPSHOT && !window.ERCOT_PUBLIC_SITE ? 'Captured ' : 'Updated ') + stamp + ' CT' : '');
+    el('rt-status').className = rt.failed ? 'negative' : '';
+    el('refresh-rt').disabled = !!rt.request;
+    el('latest-rt').setAttribute('aria-pressed', String(rt.follow));
+  }
+  let group = 'all',
+    viewSeries = pairedView ? 'compare' : 'price',
+    sortKey = -1,
+    ascending = true,
+    displayed = [],
+    chartState;
+  const html = (tag, content, cls) => {
+    const node = document.createElement(tag);
+    if (content != null) node.textContent = content;
+    if (cls) node.className = cls;
+    return node;
+  };
+  function svg(tag, attrs = {}, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (text != null) node.textContent = text;
+    return node;
+  }
+  function icon(name) {
+    const s = svg('svg', { class: 'icon', 'aria-hidden': true });
+    s.append(svg('use', { href: '#ic-' + name }));
+    return s;
+  }
+  function switchGroup(buttons, key, value) {
+    buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[key] === value)));
+  }
+  const at = (day, i, code, h) => day?.[products[i][0]]?.points?.[code]?.[h];
+  function observation(day, slot, selected, index) {
+    const values = selected.map((p) => at(day, index, p.code, slot)).filter(Number.isFinite);
+    const n = values.length;
+    if (!n) return { value: null, n };
+    // Preserve omitted rows. A reported zero is a real observation in both summaries.
+    if (index > 0) return { value: values.reduce((a, b) => a + Math.round(b * 1e6), 0) / 1e6, n };
+    values.sort((a, b) => a - b);
+    return { value: (values[Math.floor(n / 2)] + values[Math.floor((n - 1) / 2)]) / 2, n };
+  }
+  function segments(values, draw) {
+    let start = 0;
+    for (let i = 0; i <= values.length; i++) {
+      if (i === values.length || !Number.isFinite(values[i])) {
+        if (i > start) draw(start, i);
+        start = i + 1;
+      }
+    }
+  }
+  function trace(canvas, values, x, y, color, width, fill, base, dashed = false) {
+    segments(values, (start, end) => {
+      let path = '';
+      for (let j = start; j < end; j++)
+        path += (j === start ? 'M' : 'L') + x(j).toFixed(2) + ' ' + y(values[j]).toFixed(2);
+      if (fill)
+        canvas.append(
+          svg('path', { d: path + 'L' + x(end - 1) + ' ' + base + 'L' + x(start) + ' ' + base + 'Z', fill }),
+        );
+      canvas.append(
+        svg('path', {
+          d: path,
+          fill: 'none',
+          stroke: color,
+          'stroke-linecap': 'round',
+          'stroke-linejoin': 'round',
+          'stroke-width': width,
+          'stroke-dasharray': dashed ? '5 6' : 'none',
+        }),
+      );
+      if (end === start + 1)
+        canvas.append(svg('circle', { cx: x(start), cy: y(values[start]), r: 2.5, fill: color }));
+    });
+  }
+  function spark(values, active, color) {
+    const ink = values.filter(Number.isFinite);
+    const canvas = svg('svg', { viewBox: '0 0 100 32', 'aria-hidden': true, class: 'spark' });
+    if (!ink.length) return canvas;
+    const lo = Math.min(...ink),
+      hi = Math.max(...ink);
+    const x = (i) => 4 + (i * 92) / Math.max(1, values.length - 1);
+    const y = (v) => (hi === lo ? 16 : 27 - (22 * (v - lo)) / (hi - lo));
+    trace(canvas, values, x, y, color, 1.9, 'color-mix(in srgb, ' + color + ' 9%, transparent)', 30);
+    if (Number.isFinite(values[active]))
+      canvas.append(
+        svg('circle', {
+          cx: x(active),
+          cy: y(values[active]),
+          r: 3,
+          fill: color,
+          stroke: 'var(--paper)',
+          'stroke-width': 1,
+        }),
+      );
+    return canvas;
+  }
+  function choosePoint(code) {
+    point.value = code;
+    group = 'all';
+    sortKey = -1;
+    render();
+  }
+  function hubs(day, slots, current) {
+    const colors = [
+      'var(--hub-blue)',
+      'var(--hub-teal)',
+      'var(--hub-orange)',
+      'var(--hub-violet)',
+      'var(--hub-cyan)',
+    ];
+    const comparison = viewSeries === 'compare';
+    document.querySelector('.hubs').classList.toggle('comparing', comparison);
+    const captions = comparison ? ['Trading hub', 'DA', 'RT', 'RT − DA'] : ['Trading hub', 'Day profile', '$/MWh', '1h change'];
+    document.querySelectorAll('.hub-labels span').forEach((s,i) => s.textContent = captions[i]);
+    el('hub-hour').textContent = 'HE ' + slots[current] + ' CT';
+    el('hub-list').replaceChildren(
+      ...points
+        .filter((p) => p.kind === 'hub')
+        .map((p, i) => {
+          const values = slots.map((h) => at(day, 0, p.code, h)),
+            v = values[current],
+            delta = v - values[current - 1];
+          const button = html('button', null, 'hub-row');
+          button.type = 'button';
+          button.setAttribute('aria-pressed', String(point.value === p.code));
+          button.title = 'Show ' + p.name + ' for all hours';
+          const label = html('span', p.name.replace(/ Hub$/, ''), 'hub-name');
+          label.style.setProperty('--hub', colors[i]);
+          const diff = html(
+            'span',
+            Number.isFinite(delta) ? signed.format(delta) : '—',
+            delta > 0 ? 'positive' : delta < 0 ? 'negative' : '',
+          );
+          if (comparison) {
+            const rtPrice = rtAt(p.code, slots[current])?.price;
+            const gap = spread(v, rtPrice);
+            const fmt = (x) => Number.isFinite(x) ? currency.format(x) : '—';
+            button.append(label, html('span',fmt(v)), html('strong',fmt(rtPrice)),
+                          html('span', gap == null ? '—' : signed.format(gap), deltaClass(gap)));
+          } else button.append(
+            label,
+            spark(values, current, colors[i]),
+            html('strong', v == null ? '—' : price.format(v)),
+            diff,
+          );
+          button.onclick = () => choosePoint(point.value === p.code ? '' : p.code);
+          return button;
+        }),
+    );
+  }
+  function profile(day, slots, selected, current) {
+    const prior = dayBefore(date.value),
+      old = data.days[prior];
+    const compare = viewSeries === 'compare', isPrice = viewSeries !== 'volume';
+    const pairs = compare ? slots.map((h) => matched(day, h, selected)) : [];
+    const series = compare ? [
+      { name: 'Day-ahead', color: light, key: 0 },
+      { name: 'Real-time', color: rtColor, key: 1 },
+    ] : isPrice
+      ? [
+          { source: day, key: 0, name: dayText(date.value), color: light },
+          { source: old, key: 0, name: dayText(prior), color: muted },
+        ]
+      : [
+          { source: day, key: 1, name: 'Bought', color: light },
+          { source: day, key: 2, name: 'Sold', color: violet },
+        ];
+    for (const s of series) {
+      s.obs = compare ? pairs.map((r) => r[s.key]) : slots.map((h) => observation(s.source, h, selected, s.key));
+      s.values = s.obs.map((o) => o.value);
+    }
+    if (!compare && isPrice && !series[1].values.some(Number.isFinite)) series.pop();
+    const value = series[0].values[current],
+      other = series[1]?.values[current];
+    const amount = (v) => (v == null ? '—' : compare ? quoted.format(v) : isPrice ? currency.format(v) : integer.format(v));
+    el('profile-title').textContent =
+      (isPrice ? (point.value ? 'Clearing price' : 'Median clearing price') : 'Energy purchased') +
+      ' · HE ' +
+      slots[current];
+    el('profile-value').textContent = amount(value);
+    el('profile-unit').textContent = isPrice ? '/ MWh' : 'MWh';
+    const change = el('profile-change');
+    change.className = '';
+    if (!isPrice) change.textContent = other == null ? 'No sales reported' : amount(other) + ' MWh sold';
+    else if (value != null && other != null) {
+      const diff = Math.round((value - other) * 100) / 100;
+      change.textContent =
+        (diff > 0 ? '↗ ' : diff < 0 ? '↘ ' : '') + currency.format(Math.abs(diff)) + ' vs prior day';
+      change.className = diff > 0 ? 'gain' : diff < 0 ? 'loss' : '';
+    } else change.textContent = value == null ? 'No reported value' : '';
+    document.querySelector('.price-line').hidden = compare;
+    el('compare-prices').hidden = !compare;
+    if (compare) {
+      const gap = spread(value, other);
+      el('profile-title').textContent = (point.value ? 'Settlement prices' : 'Median prices') + ' · HE ' + slots[current] + ' · $/MWh';
+      el('da-value').textContent = amount(value);
+      el('rt-value').textContent = amount(other);
+      el('gap-value').textContent = gap == null ? '—' : precise.format(gap);
+      el('gap-value').className = gap > 0 ? 'up' : gap < 0 ? 'down' : '';
+    }
+    el('profile-legend').replaceChildren(
+      ...series.map((s, i) => {
+        const label = html('span', s.name, i && isPrice && !compare ? 'dashed' : '');
+        label.style.setProperty('--key', s.color);
+        return label;
+      }),
+    );
+    chartState = { series, slots, selected, current, isPrice, amount, compare };
+    drawProfile();
+  }
+  function drawProfile() {
+    const canvas = el('profile-chart');
+    if (!chartState || !canvas.clientWidth) return;
+    const { series, slots, current, isPrice, amount, selected, compare } = chartState;
+    const W = canvas.clientWidth,
+      H = canvas.clientHeight;
+    const all = series.flatMap((s) => s.values).filter(Number.isFinite);
+    el('profile-tip').hidden = true;
+    if (!all.length) {
+      canvas.replaceChildren(
+        html('div', 'No reported ' + (isPrice ? 'prices' : 'volumes') + ' for this selection.', 'chart-empty'),
+      );
+      return;
+    }
+    const mx = Math.max(...all),
+      mn = isPrice ? Math.min(...all) : 0;
+    const span = mx - mn || Math.abs(mx) * 0.2 || 1;
+    const rough = span / 4,
+      magnitude = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((z) => z * magnitude).find((z) => z >= rough) || rough;
+    let bottom = Math.floor(mn / step) * step,
+      top = Math.ceil(mx / step) * step;
+    if (top === bottom) {
+      top += step;
+      if (isPrice) bottom -= step;
+    }
+    const tickFmt = new Intl.NumberFormat('en-US', {
+      maximumFractionDigits: Math.max(0, Math.min(6, 1 - Math.floor(Math.log10(step)))),
+      notation: Math.max(Math.abs(top), Math.abs(bottom)) >= 10000 ? 'compact' : 'standard',
+    });
+    const L = Math.max(30, Math.max(tickFmt.format(top).length, tickFmt.format(bottom).length) * 7 + 12);
+    const T = 12,
+      B = H - 32,
+      R = W - 18,
+      gap = (R - L) / Math.max(1, slots.length - 1);
+    const x = (i) => L + gap * i,
+      y = (v) => T + ((top - v) / (top - bottom)) * (B - T);
+    const s = svg('svg', {
+      viewBox: '0 0 ' + W + ' ' + H,
+      role: 'img',
+      'aria-label':
+        el('profile-title').textContent +
+        ', ' +
+        amount(series[0].values[current]) +
+        '. Select an interval to inspect it.',
+    });
+    const area = svg('linearGradient', { id: 'price-fill', x1: '0', x2: '0', y1: '0', y2: '1' });
+    area.append(
+      svg('stop', { offset: '0%', 'stop-color': light, 'stop-opacity': 0.35 }),
+      svg('stop', { offset: '100%', 'stop-color': light, 'stop-opacity': 0.015 }),
+    );
+    const defs = svg('defs');
+    defs.append(area);
+    s.append(defs);
+    for (let i = 0; i <= Math.round((top - bottom) / step); i++) {
+      const v = bottom + step * i,
+        yy = y(v);
+      s.append(
+        svg('line', {
+          x1: L,
+          x2: R,
+          y1: yy,
+          y2: yy,
+          stroke: Math.abs(v) < step * 0.001 ? '#807360' : '#3a3636',
+          'stroke-dasharray': i ? '3 4' : 'none',
+        }),
+      );
+      s.append(
+        svg(
+          'text',
+          { x: L - 11, y: yy + 4, 'text-anchor': 'end' },
+          tickFmt.format(Math.abs(v) < step * 0.001 ? 0 : v),
+        ),
+      );
+    }
+    const stride = W < 480 ? 4 : W < 760 ? 3 : 2;
+    slots.forEach((h, i) => {
+      if (i === current || (i % stride === 0 && Math.abs(i - current) * gap > 32)) {
+        if (i === current)
+          s.append(svg('rect', { x: x(i) - 16, y: B + 8, width: 32, height: 21, rx: 5, fill: '#604629' }));
+        s.append(
+          svg(
+            'text',
+            { x: x(i), y: B + 22, 'text-anchor': 'middle', class: i === current ? 'selected-tick' : '' },
+            h,
+          ),
+        );
+      }
+    });
+    const cx = x(current);
+    s.append(
+      svg('line', {
+        x1: cx,
+        x2: cx,
+        y1: T,
+        y2: B,
+        stroke: '#ecd6b2',
+        'stroke-opacity': 0.75,
+        'stroke-dasharray': '4 4',
+      }),
+    );
+    series
+      .slice()
+      .reverse()
+      .forEach((line) => {
+        const main = line === series[0];
+        trace(
+          s,
+          line.values,
+          x,
+          y,
+          line.color,
+          main || compare ? 2.8 : 2,
+          main ? 'url(#price-fill)' : null,
+          B,
+          !main && isPrice && !compare,
+        );
+        const atHour = line.values[current];
+        if (atHour != null) {
+          const cy = y(atHour);
+          s.append(
+            svg('circle', { cx, cy, r: main ? 10 : 7, fill: line.color, opacity: 0.2 }),
+            svg('circle', {
+              cx,
+              cy,
+              r: main ? 4.7 : 3.4,
+              fill: line.color,
+              stroke: '#191719',
+              'stroke-width': 2,
+            }),
+          );
+        }
+      });
+    const cross = svg('line', {
+      y1: T,
+      y2: B,
+      stroke: '#ead7ae',
+      'stroke-opacity': 0.65,
+      visibility: 'hidden',
+    });
+    s.append(cross);
+    const idx = (e) =>
+      Math.max(
+        0,
+        Math.min(slots.length - 1, Math.round((e.clientX - canvas.getBoundingClientRect().left - L) / gap)),
+      );
+    const tip = el('profile-tip');
+    s.onpointermove = (e) => {
+      const i = idx(e);
+      cross.setAttribute('x1', x(i));
+      cross.setAttribute('x2', x(i));
+      cross.setAttribute('visibility', 'visible');
+      tip.replaceChildren(
+        html('strong', 'Hour ending ' + hourLabel(slots[i]) + ' CT'),
+        ...series.map((line) => {
+          const o = line.obs[i];
+          const row = html(
+            'div',
+            line.name +
+              '  ·  ' +
+              amount(o.value) +
+              (isPrice ? '' : ' MWh') +
+              '  (' +
+              o.n +
+              '/' +
+              selected.length +
+              ')',
+          );
+          row.style.color = line.color;
+          return row;
+        }),
+      );
+      if (compare) {
+        const gap = spread(series[0].values[i],series[1].values[i]);
+        if (gap != null) tip.append(html('div', 'RT − DA  ·  ' + precise.format(gap) + ' $/MWh'));
+      }
+      tip.hidden = false;
+      tip.style.left =
+        Math.max(8, Math.min(W - tip.offsetWidth + 12, x(i) + (x(i) > W * 0.54 ? -tip.offsetWidth + 14 : 36))) +
+        'px';
+    };
+    s.onpointerleave = () => {
+      cross.setAttribute('visibility', 'hidden');
+      tip.hidden = true;
+    };
+    s.onclick = (e) => {
+      rt.follow = followLatest = false;
+      hour.value = slots[idx(e)];
+      render();
+    };
+    canvas.replaceChildren(s);
+  }
+  function ledger(day, slots, selected, dates) {
+    const detail = !!point.value;
+    el('auction-row-label').textContent = detail ? 'Hour ending · CT' : 'Location';
+    el('ledger-title').textContent = detail ? selected[0].name : 'Settlement points';
+    el('groups').hidden = detail;
+    el('back-points').hidden = !detail;
+    const rows = detail
+      ? slots.map((h) => [hourLabel(h), selected[0], h])
+      : selected.map((p) => [p.name, p, hour.value]);
+    const records = rows.map(([label, p, h]) => ({
+      label,
+      p,
+      h,
+      values: products.map((_, i) => at(day, i, p.code, h)),
+      real: rtAt(p.code,h),
+
+    }));
+    if (pairedView) {
+      for (const row of records) row.values.push(row.real?.price, spread(row.values[0],row.real?.price));
+    }
+    el('row-count').textContent = records.length + (detail ? ' hours' : '');
+    if (sortKey >= 0)
+      records.sort((a, b) => {
+        const v = sortKey === 0 ? a.label : a.values[sortKey - 1],
+          w = sortKey === 0 ? b.label : b.values[sortKey - 1];
+        if (v == null || w == null) return Number(v == null) - Number(w == null);
+        return (ascending ? 1 : -1) * (sortKey === 0 ? v.localeCompare(w) : v - w);
+      });
+    document
+      .querySelectorAll('[data-sort]')
+      .forEach((b) =>
+        b.parentElement.setAttribute(
+          'aria-sort',
+          +b.dataset.sort === sortKey ? (ascending ? 'ascending' : 'descending') : 'none',
+        ),
+      );
+    const maxVol = Math.max(1, ...records.flatMap((r) => r.values.slice(1,3).filter(Number.isFinite)));
+    displayed = [];
+    el('auction-rows').replaceChildren(
+      ...records.map(({ label, p, h, values, real }) => {
+        const row = html('tr'),
+          heading = html('th');
+        heading.scope = 'row';
+        const button = html('button', null, 'point-link');
+        button.type = 'button';
+        if (detail) {
+          button.textContent = label;
+          if (h === hour.value) row.className = 'active-hour';
+          button.onclick = () => {
+            rt.follow = followLatest = false;
+            hour.value = h;
+            render();
+          };
+        } else {
+          button.classList.add('kind-' + klass[p.kind]);
+          button.append(icon(klass[p.kind]), html('span', p.name), html('small', p.code));
+          button.onclick = () => choosePoint(p.code);
+        }
+        button.title = detail ? 'Select ' + label : 'Show all hours for ' + p.name;
+        heading.append(button);
+        row.append(heading);
+        const exportRow = [date.value, h, p.code, p.name];
+        const order = pairedView ? [0,3,4,1,2] : [0,1,2];
+        order.forEach((i) => {
+          const value = values[i];
+          if (i === 3 || i === 4) {
+            const cell = row.insertCell();
+            if (value == null) {
+              cell.textContent = i === 3 ? rtMissing(real,h) : '—';
+              cell.className = 'unreported';
+            } else {
+              cell.textContent = i === 3 ? price.format(value) : precise.format(value);
+              cell.className = i === 3 ? 'rt-price' : 'rt-gap ' + deltaClass(value);
+            }
+            if (i === 3 && real) {
+              cell.title = 'Quarter-hour prices ($/MWh) · ' + real.quarters.map((v,j) =>
+                ['00','15','30','45'][j] + ' / ' + (v == null ? '—' : price.format(v))).join('   ');
+            }
+            exportRow.push(value ?? '');
+            return;
+          }
+          const source = day[products[i][0]],
+            cell = row.insertCell();
+          const missing = source
+            ? source.warehouse
+              ? 'No stored row'
+              : 'No row'
+            : date.value < dates[0]
+              ? 'Unavailable'
+              : 'Pending';
+          if (value == null) {
+            cell.textContent = missing;
+            cell.className = 'unreported';
+          } else {
+            if (i > 0) {
+              const indicator = html('i', null, 'bar');
+              indicator.style.setProperty('--pct', (value / maxVol) * 100 + '%');
+              indicator.setAttribute('aria-hidden', true);
+              cell.append(indicator);
+            }
+            cell.append(html('span', (i === 0 ? price : volume).format(value)));
+            if (i === 0 && value < 0) cell.className = 'negative';
+          }
+          exportRow.push(value == null ? missing : value);
+        });
+        if (pairedView) {
+          const quarters = real?.quarters || [null,null,null,null];
+          exportRow.push(Number.isFinite(real?.price) ? 'Complete' : rtMissing(real,h),
+                         ...quarters.map((v) => v ?? ''));
+        }
+        displayed.push(exportRow);
+        return row;
+      }),
+    );
+  }
+  function render() {
+    if (!data) {
+      el('auction-status').textContent = 'Waiting for local data';
+      return;
+    }
+    const dates = Object.keys(data.days).sort().reverse(),
+      previous = date.value;
+    date.replaceChildren(...dates.map((d) => new Option(dayText(d), d)));
+    const today = chicagoDay.format(new Date());
+    const initial = pairedView && rt.follow ? dates.find((day) => day <= today &&
+      (!window.ERCOT_SNAPSHOT || !window.ERCOT_RT_DAYS || Object.values(window.ERCOT_RT_DAYS[day]?.points || {}).some((hours) =>
+        Object.values(hours).some((x) => Number.isFinite(x.price))))) || dates[0] : dates[0];
+    date.value = followLatest || !dates.includes(previous) ? initial : previous;
+    if (pairedView) fetchRT(date.value);
+    el('auction-prev').disabled = date.selectedIndex === dates.length - 1;
+    el('auction-next').disabled = date.selectedIndex === 0;
+    const day = data.days[date.value] || {},
+      slots = [...new Set(Object.values(day).flatMap((r) => r.hours))].sort();
+    const keep = (pairedView && rt.follow && lastRT(slots)) || hour.value || '18';
+    hour.replaceChildren(...slots.map((h) => new Option(h.endsWith('R') ? 'HE ' + h : hourLabel(h), h)));
+    if (slots.includes(keep)) hour.value = keep;
+    else if (slots.includes(keep.slice(0, 2))) hour.value = keep.slice(0, 2);
+    if (!slots.length) return;
+    const selected = points.filter((p) =>
+      point.value ? p.code === point.value : group === 'all' || p.kind === group,
+    );
+    point.options[0].textContent = {
+      all: 'All 19 locations',
+      hub: 'All hubs',
+      load_zone: 'All load zones',
+      resource_node: 'All nodes',
+    }[group];
+    switchGroup(document.querySelectorAll('[data-group]'), 'group', group);
+    switchGroup(document.querySelectorAll('[data-series]'), 'series', viewSeries);
+    if (pairedView) rtSummary(slots,selected);
+    profile(day, slots, selected, hour.selectedIndex);
+    hubs(day, slots, hour.selectedIndex);
+    ledger(day, slots, selected, dates);
+    const schedule = marketSchedule(new Date()),
+      count = Object.keys(day).length;
+    el('auction-status').textContent = count + (pairedView ? ' of 3 DA reports' : ' of 3 reports');
+    el('auction-status').className = count === 3 ? 'ready' : 'pending';
+    el('auction-stamp').textContent = data.checked_at
+      ? (pairedView ? 'DA checked ' : 'Checked ') + clock.format(new Date(data.checked_at)) + ' CT'
+      : 'Stored history';
+    const warnings = [];
+    if (dates[0] < schedule.target) warnings.push('Awaiting delivery ' + schedule.target + '.');
+    if (Object.keys(data.errors).length) warnings.push('A source check failed. Showing verified releases.');
+    if (Date.now() > schedule.due + 120000 && (!data.checked_at || Date.parse(data.checked_at) < schedule.due))
+      warnings.push('The scheduled check is overdue.');
+    if (window.ERCOT_SNAPSHOT) {
+      warnings.length = 0;
+      el('auction-stamp').textContent = window.ERCOT_PUBLIC_SITE
+        ? 'Latest DA · ' + dayText(dates[0])
+        : 'Snapshot · ' + dayText(dates[0]);
+    }
+    el('feed-warning').textContent = warnings.join(' ');
+    el('feed-warning').hidden = !warnings.length;
+    el('auction-source-date').textContent = 'Delivery date · ' + dayText(date.value);
+    el('source-clock').textContent = window.ERCOT_PUBLIC_SITE
+      ? 'Updated hourly from public ERCOT DAM (NP4-190/192/193-CD) and RT (NP6-905-CD) settlements.'
+      : window.ERCOT_SNAPSHOT
+        ? 'Offline snapshot. Use the installed dashboard for new releases.'
+        : 'Daily check at 1:30 p.m. Central. ' + el('auction-stamp').textContent;
+    el('auction-sources').replaceChildren(
+      ...products.map(([id, label]) => {
+        const r = day[id],
+          li = document.createElement('li'),
+          link = document.createElement('a');
+        link.href = r?.doc_id
+          ? 'https://www.ercot.com/misdownload/servlets/mirDownload?doclookupId=' + encodeURIComponent(r.doc_id)
+          : 'https://www.ercot.com/mp/data-products/data-product-details?id=' + id;
+        link.textContent = label + ' · ' + id;
+        const edition = r?.publication_time
+          ? 'posted ' + clock.format(new Date(r.publication_time)) + ' Central'
+          : r
+            ? 'original posting time unavailable'
+            : date.value < dates[0]
+              ? 'no verified release'
+              : 'awaiting report';
+        li.append(link, ' · ' + edition + (r?.warehouse ? ' · warehouse archive' : ''));
+        return li;
+      }),
+    );
+  }
+  // Reread the local file at the daily release or on return to the tab.
+  function load() {
+    if (loading) return;
+    loading = true;
+    const script = document.createElement('script');
+    script.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-market.js?t=' + Date.now();
+    script.onload = () => {
+      loading = false;
+      script.remove();
+      live = window.ERCOT_AUCTION;
+      combine();
+    };
+    script.onerror = () => {
+      loading = false;
+      script.remove();
+      render();
+      // A saved standalone disclosure opens in its own view when the Mac feed is absent.
+      if (!data && !location.hash) show('positioning');
+    };
+    document.head.append(script);
+  }
+  date.onchange = () => {
+    rt.follow = false;
+    followLatest = !pairedView && date.selectedIndex === 0;
+    render();
+  };
+  point.onchange = () => choosePoint(point.value);
+  hour.onchange = () => { rt.follow = false; followLatest = false; render(); };
+  el('auction-prev').onclick = () => {
+    date.selectedIndex++;
+    date.onchange();
+  };
+  el('auction-next').onclick = () => {
+    date.selectedIndex--;
+    date.onchange();
+  };
+  el('back-points').onclick = () => choosePoint('');
+  el('source-open').onclick = () => el('source-info').showModal();
+  el('source-close').onclick = () => el('source-info').close();
+  document.querySelectorAll('[data-series]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        viewSeries = b.dataset.series;
+        render();
+      }),
+  );
+  document.querySelectorAll('[data-group]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        group = b.dataset.group;
+        render();
+      }),
+  );
+  document.querySelectorAll('[data-sort]').forEach(
+    (b) =>
+      (b.onclick = () => {
+        const key = +b.dataset.sort;
+        ascending = key === sortKey ? !ascending : key === 0;
+        sortKey = key;
+        render();
+      }),
+  );
+  el('auction-export').onclick = () => {
+    if (!displayed.length) return;
+    const fields = [
+      'delivery_date',
+      'hour_ending_ct',
+      'settlement_point',
+      'name',
+      'price_usd_mwh',
+      'bought_mwh',
+      'sold_mwh',
+    ];
+    if (pairedView) {
+      fields.splice(4,1,'da_usd_mwh','rt_usd_mwh','rt_minus_da_usd_mwh');
+      fields.push('rt_status','rt_minute_00','rt_minute_15','rt_minute_30','rt_minute_45');
+    }
+    const csv = [fields, ...displayed]
+      .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
+      .join('\r\n');
+    const link = html('a');
+    link.download = (pairedView ? 'ERCOT_DA_RT_' : 'ERCOT_DAM_') + date.value + '_' + (point.value || group + '_HE' + hour.value) + '.csv';
+    link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  };
+  if (pairedView) {
+    document.documentElement.classList.add('market-live');
+    document.querySelector('#auction-view .product-label').textContent = 'Day-ahead & real-time';
+    document.querySelector('#auction-view h1').textContent = 'Hourly market';
+    document.querySelector('[data-series="price"]').textContent = 'Prior DA';
+    document.querySelector('[data-sort="1"]').firstChild.textContent = 'DA ';
+    document.querySelector('.source-foot span').textContent = 'ERCOT · Public settlement prices and auction volumes';
+    document.querySelectorAll('.rt-col, #compare-toggle, #rt-strip').forEach((x) => x.hidden = false);
+    el('latest-rt').onclick = () => {
+      rt.follow = followLatest = true;
+      viewSeries = 'compare';
+      render();
+      if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value, true);
+    };
+    el('latest-da').onclick = () => {
+      rt.follow = false;
+      followLatest = true;
+      render();
+    };
+    el('refresh-rt').hidden = !!window.ERCOT_SNAPSHOT;
+    el('refresh-rt').onclick = () => { load(); fetchRT(date.value,true); };
+    if (!window.ERCOT_SNAPSHOT) {
+      const update = () => {
+        if (document.hidden || !date.value) return;
+        if (rt.follow && date.value !== chicagoDay.format(new Date())) render();
+        fetchRT(date.value,true);
+      };
+      window.setInterval(update, 60000);
+      document.addEventListener('visibilitychange',update);
+    }
+  }
+  if (window.ResizeObserver)
+    new ResizeObserver(() => window.requestAnimationFrame(drawProfile)).observe(el('profile-chart'));
+  navigate();
+  if (window.ERCOT_SNAPSHOT) {
+    // A portable export is deliberately disconnected from the daily macOS refresh.
+    history = window.ERCOT_AUCTION_HISTORY || {};
+    live = window.ERCOT_AUCTION;
+    combine();
+    return;
+  }
+  render();
+  load();
+  const archive = document.createElement('script');
+  archive.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-history.js';
+  archive.onload = () => {
+    archive.remove();
+    history = window.ERCOT_AUCTION_HISTORY || {};
+    combine();
+  };
+  archive.onerror = () => archive.remove();
+  document.head.append(archive);
+  function scheduleLocalRead() {
+    const next = marketSchedule(new Date()).next;
+    window.setTimeout(
+      () => {
+        // Follow the local snapshots through the two bounded collector retries.
+        if (!document.hidden) load();
+        for (const ms of [90000, 420000])
+          window.setTimeout(() => {
+            if (!document.hidden) load();
+          }, ms);
+        scheduleLocalRead();
+      },
+      Math.max(0, next + 10000 - Date.now()),
+    );
+  }
+  scheduleLocalRead();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) load();
+  });
+})();
