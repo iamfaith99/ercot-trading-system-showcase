@@ -3381,6 +3381,64 @@ button, .input-icon, .date-box, .model-watch-card {
   color: var(--muted);
   line-height: 1.35;
 }
+.settlement-strip {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.settlement-strip .settlement-table {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+  text-align: right;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.settlement-strip .settlement-table caption {
+  font-size: 12px;
+  font-weight: 650;
+  text-align: left;
+  color: var(--ink);
+  padding: 2px 0 6px;
+}
+.settlement-strip .settlement-table :is(th,td) {
+  position: static;
+  height: auto;
+  font-size: inherit;
+  font-weight: 500;
+  text-align: right;
+  padding: 6px 2px;
+  white-space: normal;
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.settlement-strip .settlement-table th {
+  text-align: left;
+  font-weight: 600;
+}
+.settlement-strip .settlement-table thead th {
+  color: var(--muted);
+  font-size: 11px;
+}
+.settlement-strip .settlement-table thead th:not(:first-child) { text-align: right; }
+.settlement-strip .settlement-table td:nth-child(2) { font-weight: 680; }
+.settlement-strip p {
+  color: var(--muted);
+  font-size: 11px;
+  padding: 0;
+  margin: 8px 0 0;
+  line-height: 1.45;
+}
+@media (max-width: 500px) {
+  .settlement-strip .settlement-table { font-size: 11px; }
+  .settlement-strip .settlement-table thead th { font-size: 10px; }
+}
+
 .book-tag.warn { background: #e09b3526; color: #d99326; }
 .book-tag.danger { background: #e1465826; color: var(--sell); }
 #model-ercot-note { padding: 4px 20px 6px; margin: 0; }

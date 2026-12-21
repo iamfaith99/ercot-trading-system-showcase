@@ -507,6 +507,42 @@
     foot.append(r2);
   }
 
+  function drawStatementDates(grid, cr) {
+    const dates = cr.statement_schedule;
+    if (!cr.active || !dates?.da || !dates?.rt) return;
+    const panel = el('div', null, 'settlement-strip');
+    const table = el('table', null, 'settlement-table');
+    const heading = el('caption', `Settlement schedule · ${fmtDayShort(cr.day)} delivery`);
+    const head = el('thead');
+    const labels = el('tr');
+    for (const name of ['Market', 'Statement', 'If payable', 'If receivable']) {
+      const th = el('th', name);
+      th.scope = 'col';
+      labels.append(th);
+    }
+    head.append(labels);
+    const body = el('tbody');
+    for (const [name, leg] of [['Day-ahead', dates.da], ['Initial RT', dates.rt]]) {
+      const tr = el('tr');
+      const th = el('th', name);
+      th.scope = 'row';
+      tr.append(th);
+      for (const field of ['post', 'payable', 'receivable']) {
+        const cell = el('td');
+        const time = el('time', fmtDayShort(leg[field]));
+        time.dateTime = leg[field];
+        time.title = fmtDayFull(leg[field]);
+        cell.append(time);
+        tr.append(cell);
+      }
+      body.append(tr);
+    }
+    table.append(heading, head, body);
+    const detail = el('p', 'Payment dates depend on the net invoice. All amounts are simulated.');
+    panel.append(table, detail);
+    grid.append(panel);
+  }
+
   function renderCollateralPanel() {
     const grid = $('model-ercot-grid');
     const statusPill = $('model-ercot-status');
@@ -550,21 +586,21 @@
         ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
         : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
 
-    const unsettledCash = finite(cr.unsettled_pnl_usd) || 0;
-    const wiredCash = finite(cr.settled_cash_cum_usd) || 0;
+    const unsettledCash = finite(cr.pending_completed_usd);
+    const cash = finite(cr.modeled_cash_through_day_usd);
     const workingNow = Math.max(0, (finite(cr.tcl_usd) || 0) - (finite(cr.independent_amount_usd) || 0));
-    const lagNote =
-      Math.abs(unsettledCash) >= 0.01
-        ? ` · ${fmtSignedUsd(unsettledCash)} pending in simulation`
-        : Math.abs(wiredCash) >= 0.01
-          ? ` · ${fmtSignedUsd(wiredCash)} modeled cash`
-          : ' · estimated timing';
+    const count = cr.pending_complete_days;
+    const lagDetail = (unsettledCash !== null && count > 0)
+      ? `${fmtSignedUsd(unsettledCash)} pending in simulation from ${count} delivery ${count === 1 ? 'day' : 'days'}`
+      : cash !== null && Math.abs(cash) >= 0.01
+        ? `${fmtSignedUsd(cash)} modeled cash`
+        : cr.active ? 'No completed cash flow' : 'Inactive';
 
     const cards = [
       {
         label: 'Modeled Capital',
         value: fmtUsd(cr.tcl_usd),
-        sub: `${fmtUsd(cr.independent_amount_usd)} IA · ${fmtUsd(workingNow)} working${lagNote}`,
+        sub: `${fmtUsd(cr.independent_amount_usd)} IA · ${fmtUsd(workingNow)} working · ${lagDetail}`,
         tone: '',
       },
       {
@@ -589,6 +625,7 @@
       box.append(el('span', c.label), el('strong', c.value, c.tone), el('small', c.sub));
       grid.append(box);
     }
+    drawStatementDates(grid, cr);
 
     if (noteEl) noteEl.textContent = '';
   }
