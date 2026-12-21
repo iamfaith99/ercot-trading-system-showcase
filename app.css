@@ -3544,7 +3544,20 @@ button, .input-icon, .date-box, .model-watch-card {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 8px;
+}
+.rd-choices-title strong,
+.rd-choices-title .book-tag {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.rd-choices-head .segmented {
+  max-width: 100%;
+  flex-wrap: wrap;
 }
 .rd-choices-title strong {
   font-size: 12.5px;
