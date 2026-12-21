@@ -541,11 +541,21 @@
         ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
         : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
 
+    const unsettledCash = finite(cr.unsettled_pnl_usd) || 0;
+    const wiredCash = finite(cr.settled_cash_cum_usd) || 0;
+    const workingNow = Math.max(0, (finite(cr.tcl_usd) || 0) - (finite(cr.independent_amount_usd) || 0));
+    const lagNote =
+      Math.abs(unsettledCash) >= 0.01
+        ? ` · ${fmtSignedUsd(unsettledCash)} pending OD+7 wire`
+        : Math.abs(wiredCash) >= 0.01
+          ? ` · ${fmtSignedUsd(wiredCash)} OD+7 settled cash`
+          : ' · OD+7 invoice lag';
+
     const cards = [
       {
         label: 'Modeled Capital',
         value: fmtUsd(cr.tcl_usd),
-        sub: `${fmtUsd(cr.independent_amount_usd)} ERCOT IA floor · ${fmtUsd(cr.working_collateral_usd)} working`,
+        sub: `${fmtUsd(cr.independent_amount_usd)} IA · ${fmtUsd(workingNow)} working${lagNote}`,
         tone: '',
       },
       {
