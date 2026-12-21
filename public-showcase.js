@@ -88,6 +88,24 @@
   const daysMap = BUNDLE.days || {};
   const series = summary.series || [];
   const totals = summary.totals || {};
+  // Public actuals include partial real-time observations. The credit engine's
+  // settled-only return has a different numerator and stays in the ledger.
+  const returnPct = (pnl, capital) =>
+    finite(pnl) !== null && finite(capital) > 0 ? 100 * pnl / capital : null;
+  const posted = summary.account_config?.total_posted_usd;
+
+  function axisLabels(count, step, minWidth, selected) {
+    const labels = new Set();
+    const stride = Math.max(2, Math.ceil(minWidth / step));
+    const add = i => {
+      if (i >= 0 && i < count && [...labels].every(j => Math.abs(i - j) * step >= minWidth)) labels.add(i);
+    };
+    if (Number.isInteger(selected)) add(selected);
+    add(0);
+    add(count - 1);
+    for (let i = stride; i < count; i += stride) add(i);
+    return labels;
+  }
 
   const state = {
     day: null,
@@ -447,7 +465,7 @@
         'strong',
         (live.n_days || 0) > 0
           ? live.has_rt
-            ? `Actual ${fmtSignedUsd(live.cum_actual_usd)} (${fmtPct(live.roc_posted_pct, 3)}) · Exp ${fmtSignedUsd(live.cum_exp_usd)}`
+            ? `Actual ${fmtSignedUsd(live.cum_actual_usd)} (${fmtPct(returnPct(live.cum_actual_usd, posted), 3)}) · Exp ${fmtSignedUsd(live.cum_exp_usd)}`
             : `Exp ${fmtSignedUsd(live.cum_exp_usd)} · Actual Pending RT`
           : 'Pending first live day',
         live.has_rt ? toneClass(live.cum_actual_usd) : '',
@@ -461,7 +479,7 @@
       el(
         'strong',
         (rep.n_days || 0) > 0
-          ? `Actual ${fmtSignedUsd(rep.cum_actual_usd)} (${fmtPct(rep.roc_posted_pct, 2)} RoC) · Exp ${fmtSignedUsd(rep.cum_exp_usd)}`
+          ? `Actual ${fmtSignedUsd(rep.cum_actual_usd)} (${fmtPct(returnPct(rep.cum_actual_usd, posted), 2)} RoC) · Exp ${fmtSignedUsd(rep.cum_exp_usd)}`
           : '—',
         toneClass(rep.cum_actual_usd),
       ),
@@ -492,12 +510,16 @@
     const isPendingRt = cr.stage === 'DAM_CLEARED' || cr.stage === 'PRE_DAM_PENDING';
     const utilPct = Number(cr.util_working_pct || 0);
     const colTone = !cr.active ? '' : utilPct >= 80 ? 'negative' : utilPct >= 50 ? 'ev' : 'positive';
-    const rocMain = !cr.active ? '0.000%' : isPendingRt ? 'Pending RT' : fmtPct(cr.roc_posted_pct, 3);
+    const point = series.find(item => item.day === state.day);
+    const actual = point?.cum_actual_usd;
+    const pct = returnPct(actual, cr.total_posted_usd);
+    const workingPct = returnPct(actual, cr.working_collateral_usd);
+    const rocMain = !cr.active ? '—' : isPendingRt ? 'Pending RT' : fmtPct(pct, 3);
     const rocSub = !cr.active
       ? 'No open exposure on inactive day'
       : isPendingRt
-        ? `Expected ${fmtPct(cr.mtm_roc_posted_pct, 3)} on $500k · DA cleared`
-        : `${fmtPct(cr.roc_working_pct, 3)} on $300k working capital`;
+        ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
+        : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
 
     const cards = [
       {
@@ -515,10 +537,10 @@
         tone: colTone,
       },
       {
-        label: 'Return on Capital',
+        label: isPendingRt ? 'Daily paper return' : 'Cumulative paper return',
         value: rocMain,
         sub: rocSub,
-        tone: !cr.active ? '' : isPendingRt ? 'ev' : toneClass(cr.roc_posted_pct),
+        tone: !cr.active ? '' : isPendingRt ? 'ev' : toneClass(pct),
       },
     ];
 
@@ -616,6 +638,7 @@
     const yPos = (v) => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
     const zeroY = yPos(0);
     const stepX = pw / 24;
+    const labels = axisLabels(24, stepX, 18, state.hour);
     const barW = Math.max(6, Math.min(20, stepX * 0.62));
 
     const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': 'Hourly Expected vs Actual P&L' });
@@ -697,7 +720,7 @@
         svg.append(svgEl('line', { x1: bx - 1.5, x2: bx + barW + 1.5, y1: ey, y2: ey, stroke: COLORS.expMarker, 'stroke-width': 2, 'stroke-linecap': 'round' }));
       }
 
-      if (i % 2 === 0 || i === 23 || isSelected) {
+      if (labels.has(i)) {
         svg.append(svgEl('text', { x: cx, y: h - 8, 'text-anchor': 'middle', class: isSelected ? 'selected-tick' : '' }, row.he));
       }
 
@@ -771,7 +794,7 @@
 
     const w = Math.max(300, box.clientWidth || 720);
     const h = Math.max(200, box.clientHeight || 224);
-    const pad = { l: 56, r: 18, t: 16, b: 28 };
+    const pad = { l: 56, r: 26, t: 16, b: 28 };
     const pw = w - pad.l - pad.r;
     const ph = h - pad.t - pad.b;
 
@@ -827,6 +850,7 @@
     drawSeg('prospective_live', 'cum_actual_usd', COLORS.live, false, 2.6);
 
     const stepX = series.length > 1 ? pw / (series.length - 1) : pw;
+    const labels = axisLabels(series.length, stepX, 50, series.findIndex(pt => pt.day === state.day));
     series.forEach((pt, i) => {
       const cx = xPos(i);
       const isSelected = pt.day === state.day;
@@ -859,7 +883,7 @@
           );
         }
       }
-      if (i === 0 || i === series.length - 1 || i % 2 === 0 || isSelected) {
+      if (labels.has(i)) {
         svg.append(svgEl('text', { x: cx, y: h - 8, 'text-anchor': 'middle', class: isSelected ? 'selected-tick' : '' }, fmtDayShort(pt.day)));
       }
       const hit = svgEl('rect', { x: Math.max(pad.l, cx - stepX / 2), y: pad.t, width: Math.max(12, stepX), height: ph, fill: 'transparent', style: 'cursor:pointer' });

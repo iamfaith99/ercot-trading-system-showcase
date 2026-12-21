@@ -3664,6 +3664,9 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-showcase .model-hubs .model-hub-labels { white-space: normal; }
 }
 @media (max-width: 480px) {
+  .public-showcase #model-view .auction-filters { grid-template-columns: minmax(0, 1fr) 146px; }
+  .public-showcase #model-view .auction-filters .picker { min-width: 0; }
+  .public-showcase #model-view #model-leg { width: 100%; }
   .public-showcase .hubs.comparing.model-hubs .hub-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px 8px;
@@ -3675,4 +3678,8 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-showcase .model-hub-cell { min-width: 0; overflow-wrap: anywhere; }
   .public-showcase .model-hubs .model-hub-labels { white-space: normal; }
   .public-showcase .model-hubs .hub-title { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .public-showcase #model-view .auction-filters { grid-template-columns: minmax(0, 1fr); }
+  .public-showcase #model-view .auction-filters .picker:first-child { grid-column: auto; }
 }
