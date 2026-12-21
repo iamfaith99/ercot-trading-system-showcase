@@ -86,8 +86,29 @@
   }
   window.addEventListener('hashchange', navigate);
   point.replaceChildren(new Option('All 19 locations', ''), ...points.map((p) => new Option(p.name, p.code)));
+  // Format ERCOT Hour-Ending slot ("01".."24", or DST fall-back "02R") into clock range + HE badge.
+  function parseSlot(h) {
+    const s = String(h || '');
+    const he = parseInt(s.slice(0, 2), 10);
+    return { he, hb: he - 1, repeated: s.endsWith('R') };
+  }
+  function fmtClockBound(h24) {
+    const mod = ((h24 % 24) + 24) % 24;
+    return { num: String(mod % 12 || 12), mer: mod < 12 ? 'AM' : 'PM' };
+  }
   function hourLabel(h) {
-    return h.slice(0, 2) + ':00' + (h.endsWith('R') ? ' (repeated)' : '');
+    const { he, hb, repeated } = parseSlot(h);
+    if (!Number.isFinite(he) || he < 1 || he > 24) return String(h || '—');
+    const s = fmtClockBound(hb);
+    const e = fmtClockBound(hb + 1);
+    const range = s.mer === e.mer ? `${s.num}–${e.num} ${e.mer}` : `${s.num} ${s.mer}–${e.num} ${e.mer}`;
+    return `${range} (HE ${String(he).padStart(2, '0')}${repeated ? 'R' : ''})`;
+  }
+  function hourTick(h) {
+    const { he, hb, repeated } = parseSlot(h);
+    if (!Number.isFinite(he) || he < 1 || he > 24) return String(h || '');
+    const mod = ((hb % 24) + 24) % 24;
+    return `${mod % 12 || 12}${mod < 12 ? 'a' : 'p'}${repeated ? '*' : ''}`;
   }
   // Resolve the Chicago afternoon on each calendar date, including across DST weekends.
   function marketSchedule(now) {
@@ -218,10 +239,10 @@
     const fullHours = slots.filter((h) => selected.every((p) => Number.isFinite(rtAt(p.code,h)?.price))).length;
     const msg = rt.failed ? (rt.packet ? 'RT refresh failed · last reading shown' : 'RT unavailable · DA remains available')
       : !rt.packet ? 'Loading real-time prices…'
-      : last ? 'Latest RT · HE ' + last + ' CT'
+      : last ? 'Latest RT · ' + hourLabel(last) + ' CT'
       : date.value >= chicagoDay.format(new Date()) ? 'Awaiting real-time prices' : 'No complete RT hours';
     const stamp = rt.packet?.checked ? (window.ERCOT_SNAPSHOT ? clock : shortClock).format(new Date(rt.packet.checked)) : '';
-    const coverage = (last === hour.value ? '' : 'HE ' + hour.value + ' · ') + n + '/' + selected.length + ' locations';
+    const coverage = (last === hour.value ? '' : hourLabel(hour.value) + ' · ') + n + '/' + selected.length + ' locations';
     el('rt-status').textContent = msg + (rt.packet ? '  ·  ' + coverage : '')
       + (rt.packet && date.value < chicagoDay.format(new Date()) ? '  ·  ' + fullHours + '/' + slots.length + ' complete hours' : '')
       + (stamp ? '  ·  ' + (window.ERCOT_SNAPSHOT && !window.ERCOT_PUBLIC_SITE ? 'Captured ' : 'Updated ') + stamp + ' CT' : '');
@@ -338,7 +359,7 @@
     document.querySelector('.hubs').classList.toggle('comparing', comparison);
     const captions = comparison ? ['Trading hub', 'DA', 'RT', 'RT − DA'] : ['Trading hub', 'Day profile', '$/MWh', '1h change'];
     document.querySelectorAll('.hub-labels span').forEach((s,i) => s.textContent = captions[i]);
-    el('hub-hour').textContent = 'HE ' + slots[current] + ' CT';
+    el('hub-hour').textContent = hourLabel(slots[current]) + ' CT';
     el('hub-list').replaceChildren(
       ...points
         .filter((p) => p.kind === 'hub')
@@ -401,8 +422,8 @@
     const amount = (v) => (v == null ? '—' : compare ? quoted.format(v) : isPrice ? currency.format(v) : integer.format(v));
     el('profile-title').textContent =
       (isPrice ? (point.value ? 'Clearing price' : 'Median clearing price') : 'Energy purchased') +
-      ' · HE ' +
-      slots[current];
+      ' · ' +
+      hourLabel(slots[current]);
     el('profile-value').textContent = amount(value);
     el('profile-unit').textContent = isPrice ? '/ MWh' : 'MWh';
     const change = el('profile-change');
@@ -418,7 +439,7 @@
     el('compare-prices').hidden = !compare;
     if (compare) {
       const gap = spread(value, other);
-      el('profile-title').textContent = (point.value ? 'Settlement prices' : 'Median prices') + ' · HE ' + slots[current] + ' · $/MWh';
+      el('profile-title').textContent = (point.value ? 'Settlement prices' : 'Median prices') + ' · ' + hourLabel(slots[current]) + ' · $/MWh';
       el('da-value').textContent = amount(value);
       el('rt-value').textContent = amount(other);
       el('gap-value').textContent = gap == null ? '—' : precise.format(gap);
@@ -518,7 +539,7 @@
           svg(
             'text',
             { x: x(i), y: B + 22, 'text-anchor': 'middle', class: i === current ? 'selected-tick' : '' },
-            h,
+            hourTick(h),
           ),
         );
       }
@@ -587,7 +608,7 @@
       cross.setAttribute('x2', x(i));
       cross.setAttribute('visibility', 'visible');
       tip.replaceChildren(
-        html('strong', 'Hour ending ' + hourLabel(slots[i]) + ' CT'),
+        html('strong', hourLabel(slots[i]) + ' CT'),
         ...series.map((line) => {
           const o = line.obs[i];
           const row = html(
@@ -628,7 +649,7 @@
   }
   function ledger(day, slots, selected, dates) {
     const detail = !!point.value;
-    el('auction-row-label').textContent = detail ? 'Hour ending · CT' : 'Location';
+    el('auction-row-label').textContent = detail ? 'Delivery Hour · CT' : 'Location';
     el('ledger-title').textContent = detail ? selected[0].name : 'Settlement points';
     el('groups').hidden = detail;
     el('back-points').hidden = !detail;
@@ -760,7 +781,7 @@
     const day = data.days[date.value] || {},
       slots = [...new Set(Object.values(day).flatMap((r) => r.hours))].sort();
     const keep = (pairedView && rt.follow && lastRT(slots)) || hour.value || '18';
-    hour.replaceChildren(...slots.map((h) => new Option(h.endsWith('R') ? 'HE ' + h : hourLabel(h), h)));
+    hour.replaceChildren(...slots.map((h) => new Option(hourLabel(h), h)));
     if (slots.includes(keep)) hour.value = keep;
     else if (slots.includes(keep.slice(0, 2))) hour.value = keep.slice(0, 2);
     if (!slots.length) return;

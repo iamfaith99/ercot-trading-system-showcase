@@ -1376,7 +1376,7 @@ h2 {
   width: 196px;
 }
 #auction-hour {
-  width: 120px;
+  width: 212px;
 }
 .input-icon:hover,
 .date-box:hover {
@@ -3165,7 +3165,7 @@ button, .input-icon, .date-box, .model-watch-card {
 #model-view .topline { padding-bottom: 15px; }
 #model-date { width: 196px; min-width: 0; padding: 0 10px 0 32px; }
 #model-leg { width: 238px; }
-#model-hour { width: 152px; }
+#model-hour { width: 212px; }
 #model-status {
   display: flex; align-items: center; gap: 7px; font-weight: 580; color: var(--secondary);
 }
@@ -3682,9 +3682,12 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-showcase .model-hubs .model-hub-labels { white-space: normal; }
 }
 @media (max-width: 480px) {
-  .public-showcase #model-view .auction-filters { grid-template-columns: minmax(0, 1fr) 146px; }
+  .public-showcase #model-view .auction-filters { grid-template-columns: minmax(0, 1fr); }
+  .public-showcase #model-view .auction-filters .picker:first-child { grid-column: auto; }
   .public-showcase #model-view .auction-filters .picker { min-width: 0; }
   .public-showcase #model-view #model-leg { width: 100%; }
+  #auction-view .auction-filters { grid-template-columns: minmax(0, 1fr); }
+  #auction-view .auction-filters .picker:nth-child(1) { grid-column: auto; }
   .public-showcase .hubs.comparing.model-hubs .hub-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 4px 8px;

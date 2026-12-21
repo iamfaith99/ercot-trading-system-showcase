@@ -94,6 +94,27 @@
     finite(pnl) !== null && finite(capital) > 0 ? 100 * pnl / capital : null;
   const posted = summary.account_config?.total_posted_usd;
 
+  // Format ERCOT 0-indexed Central delivery hour (hb 0..23 = HE 01..24) into plain clock time + HE badge.
+  function fmtClockBound(h24) {
+    const mod = ((h24 % 24) + 24) % 24;
+    return { num: String(mod % 12 || 12), mer: mod < 12 ? 'AM' : 'PM' };
+  }
+  function fmtHourRange(hb) {
+    const s = fmtClockBound(hb);
+    const e = fmtClockBound(hb + 1);
+    return s.mer === e.mer ? `${s.num}–${e.num} ${e.mer}` : `${s.num} ${s.mer}–${e.num} ${e.mer}`;
+  }
+  function fmtHourRangeHe(hb) {
+    const h = Number(hb);
+    if (!Number.isFinite(h)) return '—';
+    const he = String(h + 1).padStart(2, '0');
+    return `${fmtHourRange(h)} (HE ${he})`;
+  }
+  function fmtHourTick(hb) {
+    const h = ((Number(hb) % 24) + 24) % 24;
+    return `${h % 12 || 12}${h < 12 ? 'a' : 'p'}`;
+  }
+
   function axisLabels(count, step, minWidth, selected) {
     const labels = new Set();
     const stride = Math.max(2, Math.ceil(minWidth / step));
@@ -205,8 +226,7 @@
     const hrSel = $('model-hour');
     hrSel.replaceChildren(new Option('All 24 hours', ''));
     for (let h = 0; h < 24; h++) {
-      const he = String(h + 1).padStart(2, '0');
-      hrSel.append(new Option(`HE ${he}:00 CT`, String(h)));
+      hrSel.append(new Option(fmtHourRangeHe(h), String(h)));
     }
   }
 
@@ -571,7 +591,7 @@
               ? ' · Ancillary Services'
               : '';
       titleEl.textContent = `Hourly expected vs. actual P&L${suffix}`;
-      axisLabel.textContent = 'Hour ending · CT · Click a bar to filter hours';
+      axisLabel.textContent = 'Delivery hour · CT · Click a bar to filter hours';
       drawHourlyChart();
     }
   }
@@ -638,7 +658,7 @@
     const yPos = (v) => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
     const zeroY = yPos(0);
     const stepX = pw / 24;
-    const labels = axisLabels(24, stepX, 18, state.hour);
+    const labels = axisLabels(24, stepX, 24, state.hour);
     const barW = Math.max(6, Math.min(20, stepX * 0.62));
 
     const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': 'Hourly Expected vs Actual P&L' });
@@ -721,7 +741,7 @@
       }
 
       if (labels.has(i)) {
-        svg.append(svgEl('text', { x: cx, y: h - 8, 'text-anchor': 'middle', class: isSelected ? 'selected-tick' : '' }, row.he));
+        svg.append(svgEl('text', { x: cx, y: h - 8, 'text-anchor': 'middle', class: isSelected ? 'selected-tick' : '' }, fmtHourTick(i)));
       }
 
       const hit = svgEl('rect', { x: pad.l + stepX * i, y: pad.t, width: stepX, height: ph, fill: 'transparent', style: 'cursor:pointer' });
@@ -730,7 +750,7 @@
         const expV = rowExp(row);
         const actV = rowActual(row);
         const stageTxt = hrHasRt ? (STAGE_LABEL[row.stage] || row.stage) : 'DA cleared · Pending RT';
-        const lines = [el('strong', `HE ${row.he}:00 CT · ${stageTxt}`)];
+        const lines = [el('strong', `${fmtHourRangeHe(row.hour)} CT · ${stageTxt}`)];
         if (state.sleeve === 'all') {
           const ebPartExp = (row.eb_mw || 0) > 0 ? ` · Bid ${fmtSignedUsd(row.eb_exp_usd)}` : '';
           lines.push(
@@ -933,7 +953,7 @@
   }
 
   const HOURLY_COLS = [
-    { key: 'hour', label: 'HE · CT', align: 'left' },
+    { key: 'hour', label: 'Delivery Hour · CT', align: 'left' },
     { key: 'eo_mw', label: 'Offer MW' },
     { key: 'eb_mw', label: 'Bid MW' },
     { key: 'as_mw', label: 'AS MW' },
@@ -1140,7 +1160,7 @@
     titleEl.textContent =
       state.hour === null
         ? `Hourly Portfolio Summary${sleeveLabel}`
-        : `Hourly Portfolio Summary${sleeveLabel} · HE ${String(state.hour + 1).padStart(2, '0')}:00 CT`;
+        : `Hourly Portfolio Summary${sleeveLabel} · ${fmtHourRangeHe(state.hour)} CT`;
 
     const trHead = document.createElement('tr');
     for (const col of HOURLY_COLS) {
@@ -1238,7 +1258,7 @@
       const hrHasRt = r.act_val !== null;
 
       const tdHe = el('td', null, 'left-align');
-      const heBtn = el('button', `${r.he}:00`, 'point-link');
+      const heBtn = el('button', fmtHourRangeHe(r.hour), 'point-link');
       heBtn.type = 'button';
       heBtn.addEventListener('click', () => {
         state.hour = state.hour === r.hour ? null : r.hour;
