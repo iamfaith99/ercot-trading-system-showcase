@@ -143,9 +143,9 @@
       <div class="ledger-head">
         <div class="ledger-title">
           <h2 id="model-ercot-title">Account &amp; Capital</h2>
-          <span id="model-ercot-protocol">Modeled $500k ERCOT Counter-Party paper account · Full protocol details in Methodology</span>
+          <span id="model-ercot-protocol">Hypothetical $500k account · Credit limits unverified</span>
         </div>
-        <span id="model-ercot-status" class="book-tag live">HEALTHY</span>
+        <span id="model-ercot-status" class="book-tag missed">Paper estimate</span>
       </div>
       <div class="ercot-credit-grid public-capital-grid" id="model-ercot-grid"></div>
       <p class="auction-note" id="model-ercot-note" hidden></p>
@@ -177,18 +177,15 @@
 <dialog id="model-info" aria-labelledby="model-info-heading">
   <div class="dialog-head"><h2 id="model-info-heading">Methodology</h2><button type="button" id="model-info-close" aria-label="Close method">×</button></div>
   <div class="dialog-body">
-    <h3>Strategy overview (hypothetical paper simulation)</h3>
-    <ul>
-      <li><strong>Three-sleeve systematic power portfolio:</strong> Combines Day-Ahead <strong>Energy Offers</strong> (virtual DAM energy-only offers with dynamic local tail-risk filtering), cash-by-default <strong>Energy Bids</strong> (capped Real-Time spike convexity sleeve driven by Texas gas-hub regimes, gas-generator ramps, and battery exhaustion cliffs — holding 0 MW cash when no spike opportunity exists), and <strong>Ancillary Services</strong> (RTC+B five-product AS-only offers sized by risk-adjusted credit efficiency).</li>
-      <li><strong>Strict evidence separation:</strong> Live prospective paper tracking started <strong>Dec 20, 2026</strong>, with daily commitments cryptographically hashed before 09:30 AM Central (ahead of ERCOT’s 10:00 AM Central DAM close). Dec 18–19 are intentionally inactive with zero retrospective backfill. Offline out-of-sample replay (Dec 9–17, 2026) is tracked strictly separately from prospective paper totals.</li>
-    </ul>
-    <h3>Modeled ERCOT Nodal Protocol collateral ($500,000 paper account)</h3>
-    <ul>
-      <li><strong>Posted Financial Security (§16.16.1 / NPRR1165):</strong> Models a $500,000 posted Counter-Party account for DAM + RTM participation without CRR — split into a <strong>$200,000 mandatory Independent Amount (IA)</strong> locked inside <code>TPES</code> (untradable) and <strong>$300,000 working collateral</strong> backing <code>TPEA</code> and <code>ACLD</code>. All three sleeves comfortably stay under 2%–5% working collateral utilization.</li>
-      <li><strong>Pre-Market DAM Credit (§4.4.10 &amp; RTC+B):</strong> Strictly causal 30-day lookback at the 95th percentile of adverse Day-Ahead to Real-Time exposure for offers, plus full §4.4.10(1)(b) positive bid-cap and downside spread credit for Energy-Only Bids, evaluated ahead of each daily submission window.</li>
-      <li><strong>Ongoing Exposure &amp; Settlement Lag (§16.11.4.3 / NPRR1277 &amp; §9):</strong> Models financial-only <code>EAL_t</code> with 20-day rolling <code>RTLE</code> peak, 150% 7-day <code>RTLF</code>, OD+5 RTM Initial Statement lag (<code>RTLCNS</code>), OD+7 invoice cash lag (<code>OUT_t</code>), and 90% <code>ACLD</code> pre-market credit screening. Order quantities are constrained by empirical ERCOT market-depth caps in 0.1 MW MMS increments.</li>
-      <li><strong>Settlement &amp; Friction Assumptions:</strong> Energy-Only Offers settle on <code>(DA − RT − $0.15/MWh) × MW</code> and Energy-Only Bids settle on <code>(RT − DA − $0.15/MWh) × MW</code> when cleared at or below the bid cap, applying a conservative <strong>$0.15/MWh</strong> friction buffer as a proxy for occasional ERCOT RUC Capacity-Short uplift (§5.7.4.1) and execution costs. RTC+B Ancillary Services Offers settle on <code>(DAM MCPC − RTM MCPC) × MW</code> with <strong>$0.00/MW</strong> direct transaction fee.</li>
-    </ul>
+    <h3>What the paper book tracks</h3>
+    <p>The book combines Energy Offers, Energy Bids and Ancillary Service Offers. December 9–17, 2026 is a historical replay. December 18–19 are inactive. Daily paper tracking began December 20. The separate monitoring review treats that first day as a warmup and counts observations from December 21.</p>
+    <p>The study freezes orders before 9:30 a.m. Central. ERCOT’s normal day-ahead submission deadline is 10 a.m. Central. Expected profit comes from the model. Partial real-time prices can still change the marked result.</p>
+    <h3>How paper results are calculated</h3>
+    <p>For cleared Energy Offers and reserve offers, the model multiplies the day-ahead price minus the real-time price by the awarded quantity. For Energy Bids it reverses the spread and deducts a modeled $0.15/MWh cost. No additional per-unit fee is applied to offers. Actual charges and awards may differ.</p>
+    <p>The simulation assumes a full fill when a price meets the limit. Historical awards provide limited evidence at some sizes, especially for low-priced Regulation Down. Volume limits are research assumptions.</p>
+    <h3>What the capital figures mean</h3>
+    <p>The simulation assumes $500,000 in capital, including a $200,000 independent amount and $300,000 in working capital. A pending order reduces estimated headroom once. The exposure estimate uses a trade-only scenario and the public settlement schedule. Calendar dates do not establish actual cash transfers.</p>
+    <p>Participant statements, account adjustments and available credit remain unverified. All positions and returns are hypothetical.</p>
     <h3>Source, timing &amp; transparency policy</h3>
     <p>This showcase uses public ERCOT settlement prices from <code>NP4-190-CD</code> (Day-Ahead SPP), <code>NP6-905-CD</code> (Real-Time SPP, averaging four 15-minute intervals per delivery hour), <code>NP4-188-CD</code> (Day-Ahead AS MCPC), and <code>NP6-331-CD</code> (Real-Time AS MCPC), plus public 60-day DAM disclosures (<code>NP3-966-ER</code>) for Participant Positioning. Automated updates publish hourly as ERCOT Real-Time settlement hours finalize.</p>
     <p>For portfolio transparency, active ERCOT Hubs, Load Zones, Resource Nodes, and AS products are summarized in the <strong>Book Locations</strong> tab, and cryptographic SHA-256 pre-cutoff commitments are published in <strong>Audit Receipts</strong>. Raw EWS XML payloads and proprietary model signal scores remain omitted.</p>

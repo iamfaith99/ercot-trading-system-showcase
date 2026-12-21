@@ -516,15 +516,24 @@
     if (!grid || !cr) return;
 
     const st = cr.credit_status || 'STANDBY';
-    const stCls =
-      st === 'HEALTHY'
-        ? 'live'
-        : st === 'WARNING' || st === 'ACLD_CAPPED'
-          ? 'warn'
-          : st === 'COLLATERAL_CALL'
-            ? 'danger'
-            : 'missed';
-    statusPill.textContent = st.replace('_', ' ');
+    const labels = {
+      WITHIN_PAPER_LIMIT: 'Paper · Within limit',
+      HEALTHY: 'Paper estimate',
+      LIMIT_BREACH: 'Paper · Over limit',
+      COLLATERAL_CALL: 'Paper · Over limit',
+      ACLD_CAPPED: 'Paper · Capped',
+      WARNING: 'Paper · Near limit',
+      STANDBY: 'Paper · Inactive',
+      UNOBSERVED: 'Paper · Incomplete',
+    };
+    const stCls = ['LIMIT_BREACH', 'COLLATERAL_CALL'].includes(st)
+      ? 'danger'
+      : ['WARNING', 'ACLD_CAPPED', 'UNOBSERVED'].includes(st)
+        ? 'warn'
+        : st === 'WITHIN_PAPER_LIMIT'
+          ? 'live'
+          : 'missed';
+    statusPill.textContent = labels[st] || 'Paper estimate';
     statusPill.className = `book-tag ${stCls}`;
 
     const isPendingRt = cr.stage === 'DAM_CLEARED' || cr.stage === 'PRE_DAM_PENDING';
@@ -546,10 +555,10 @@
     const workingNow = Math.max(0, (finite(cr.tcl_usd) || 0) - (finite(cr.independent_amount_usd) || 0));
     const lagNote =
       Math.abs(unsettledCash) >= 0.01
-        ? ` · ${fmtSignedUsd(unsettledCash)} pending OD+7 wire`
+        ? ` · ${fmtSignedUsd(unsettledCash)} pending in simulation`
         : Math.abs(wiredCash) >= 0.01
-          ? ` · ${fmtSignedUsd(wiredCash)} OD+7 settled cash`
-          : ' · OD+7 invoice lag';
+          ? ` · ${fmtSignedUsd(wiredCash)} modeled cash`
+          : ' · estimated timing';
 
     const cards = [
       {
@@ -559,11 +568,11 @@
         tone: '',
       },
       {
-        label: 'Collateral Used',
+        label: 'Modeled exposure',
         value: fmtUsd(cr.tpea_usd),
         sub: cr.active
           ? `${utilPct.toFixed(2)}% of working collateral · ${fmtUsd(cr.acld_post_dam_usd)} headroom`
-          : '0.00% used · No active submissions',
+          : 'No active paper orders',
         tone: colTone,
       },
       {
