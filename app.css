@@ -3652,10 +3652,28 @@ button, .input-icon, .date-box, .model-watch-card {
 }
 
 /* Keep the paper book readable when four full-width columns no longer fit. */
-.public-showcase #model-view .profile-top .rt-nav { flex-wrap: wrap; }
-@media (min-width: 1171px) and (max-width: 1340px) {
-  .public-site .mast-wrap, .public-site .view-nav { gap: 16px; }
-  .public-site .mast-tools .appearance span { display: none; }
+#model-view .profile-top .rt-nav { flex-wrap: wrap; }
+.private-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  margin-left: 2px;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 660;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-edge);
+  vertical-align: middle;
+}
+@media (min-width: 1171px) and (max-width: 1380px) {
+  .public-site .mast-wrap, .public-site .view-nav,
+  .private-desk .mast-wrap, .private-desk .view-nav { gap: 16px; }
+  .public-site .mast-tools .appearance span,
+  .private-desk .mast-tools .appearance span { display: none; }
 }
 @media (min-width: 481px) and (max-width: 1340px) {
   .public-showcase .hubs.comparing.model-hubs .hub-row {

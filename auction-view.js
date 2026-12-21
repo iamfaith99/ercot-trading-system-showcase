@@ -35,15 +35,13 @@
     const model = view === 'model';
     const pub = Boolean(window.ERCOT_PUBLIC_SITE);
     const title = model
-      ? (pub ? 'ERCOT Trading System' : 'Specialist Book · 3-Sleeve')
+      ? 'ERCOT Trading System'
       : positioning
         ? 'Participant positioning'
-        : pairedView
-          ? 'Hourly auction'
-          : 'Hourly auction';
+        : 'Hourly auction';
     document.title = pub
       ? (model ? 'ERCOT Trading System' : title + ' · ERCOT Trading System')
-      : title + ' · ERCOT Market Desk';
+      : (model ? 'ERCOT Trading System · Private Desk' : title + ' · ERCOT Trading System (Private)');
     el('auction-view').hidden = !auction;
     el('workspace').hidden = !positioning;
     const modelView = el('model-view');
@@ -69,7 +67,7 @@
     if (location.hash === '#positioning') show('positioning');
     else if (location.hash === '#model') show('model');
     else if (location.hash === '#auction') show('auction');
-    else show(window.ERCOT_PUBLIC_SITE ? 'model' : 'auction');
+    else show('model');
   }
   el('auction-tab').onclick = () => {
     location.hash = 'auction';
