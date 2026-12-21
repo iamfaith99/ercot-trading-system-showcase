@@ -112,7 +112,10 @@
         <div class="profile-top">
           <div><h2 id="model-profile-title">Hourly expected vs. actual P&amp;L</h2></div>
           <div class="rt-nav">
-            <button type="button" id="model-latest-day">Latest day</button>
+            <div class="segmented" id="model-day-jump" role="group" aria-label="Operating day">
+              <button type="button" id="model-today-btn" aria-pressed="true">Today</button>
+              <button type="button" id="model-next-dam-btn" aria-pressed="false" hidden>Next-day DAM</button>
+            </div>
             <div class="segmented" id="model-chart-mode" role="group" aria-label="Chart mode">
               <button type="button" data-cmode="hourly" aria-pressed="true">Hourly P&amp;L</button>
               <button type="button" data-cmode="cumulative" aria-pressed="false">Cumulative</button>

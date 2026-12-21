@@ -101,14 +101,48 @@
     locSortAsc: false,
   };
 
-  function pickDefaultDay() {
+  const chicagoDayFmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  function effectiveTodayCt() {
+    if (typeof summary.today_ct === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(summary.today_ct)) {
+      return summary.today_ct;
+    }
+    return chicagoDayFmt.format(new Date());
+  }
+
+  function pickCurrentOperatingDay() {
+    const today = effectiveTodayCt();
+    const exact = series.find((x) => x.available && x.day === today);
+    if (exact) return exact.day;
     for (let i = series.length - 1; i >= 0; i--) {
-      if (series[i].available && series[i].regime === 'prospective_live') return series[i].day;
+      if (series[i].available && series[i].day <= today && series[i].regime === 'prospective_live') {
+        return series[i].day;
+      }
+    }
+    for (let i = series.length - 1; i >= 0; i--) {
+      if (series[i].available && series[i].day <= today) return series[i].day;
     }
     for (let i = series.length - 1; i >= 0; i--) {
       if (series[i].available) return series[i].day;
     }
     return series.length ? series[series.length - 1].day : null;
+  }
+
+  function pickNextDayDam() {
+    const today = effectiveTodayCt();
+    for (let i = series.length - 1; i >= 0; i--) {
+      if (series[i].available && series[i].day > today) return series[i].day;
+    }
+    return null;
+  }
+
+  function pickDefaultDay() {
+    return pickCurrentOperatingDay();
   }
 
   function currentDayPack() {
@@ -180,6 +214,21 @@
     document.querySelectorAll('#model-book-view button').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.bview === state.tableTab));
     });
+
+    const todayBtn = $('model-today-btn');
+    const nextDamBtn = $('model-next-dam-btn');
+    const todayDay = pickCurrentOperatingDay();
+    const nextDamDay = pickNextDayDam();
+    if (todayBtn) {
+      todayBtn.hidden = !todayDay;
+      todayBtn.setAttribute('aria-pressed', String(Boolean(todayDay) && state.day === todayDay));
+      if (todayDay) todayBtn.title = `View current operating day (${fmtDayShort(todayDay)})`;
+    }
+    if (nextDamBtn) {
+      nextDamBtn.hidden = !nextDamDay;
+      nextDamBtn.setAttribute('aria-pressed', String(Boolean(nextDamDay) && state.day === nextDamDay));
+      if (nextDamDay) nextDamBtn.title = `View next-day DAM book (${fmtDayShort(nextDamDay)})`;
+    }
   }
 
   function renderHeader() {
@@ -1245,10 +1294,21 @@
     state.hour = null;
     renderAll();
   });
-  const latestBtn = $('model-latest-day');
-  if (latestBtn) {
-    latestBtn.addEventListener('click', () => {
-      const d = pickDefaultDay();
+  const todayBtn = $('model-today-btn');
+  if (todayBtn) {
+    todayBtn.addEventListener('click', () => {
+      const d = pickCurrentOperatingDay();
+      if (d) {
+        state.day = d;
+        state.hour = null;
+        renderAll();
+      }
+    });
+  }
+  const nextDamBtn = $('model-next-dam-btn');
+  if (nextDamBtn) {
+    nextDamBtn.addEventListener('click', () => {
+      const d = pickNextDayDam();
       if (d) {
         state.day = d;
         state.hour = null;
