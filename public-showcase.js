@@ -1,10 +1,10 @@
 /* Public Showcase UI — ERCOT Systematic Carry (Energy Offers & Ancillary Services).
    Strictly sanitized, zero-server standalone view for GitHub Pages / public distribution.
-   Clearly separates Ex-Ante Expected P&L from Actual Realized P&L (showing "Pending RT" prior to delivery). */
+   Separates the original forecast from paper results based on published prices (showing "Pending RT" prior to delivery). */
 (() => {
   'use strict';
 
-  const BUNDLE = window.ERCOT_MODEL_PUBLIC_SHOWCASE || null;
+  let BUNDLE = window.ERCOT_MODEL_PUBLIC_SHOWCASE || null;
   const $ = (id) => document.getElementById(id);
   const view = $('model-view');
   if (!view || !BUNDLE) return;
@@ -48,13 +48,24 @@
   const parseIso = (iso) => new Date(iso + 'T00:00:00Z');
   const fmtDayShort = (iso) => (iso ? shortDayFmt.format(parseIso(iso)) : '—');
   const fmtDayFull = (iso) => (iso ? fullDayFmt.format(parseIso(iso)) : '—');
-  const fmtUsd = (v) => {
+  // Display only. Match the export at half-cent ties and suppress negative zero.
+  const displayCents = (v) => {
     const n = finite(v);
+    if (n === null) return null;
+    const units = Math.round(Math.abs(n) * 1e8);
+    if (!Number.isSafeInteger(units)) return n;
+    const whole = Math.floor(units / 1e6);
+    const fraction = units % 1e6;
+    const cents = whole + Number(fraction > 500000 || (fraction === 500000 && whole % 2 === 1));
+    return cents === 0 ? 0 : Math.sign(n) * cents / 100;
+  };
+  const fmtUsd = (v) => {
+    const n = displayCents(v);
     if (n === null) return '—';
     return (n < 0 ? '−$' : '$') + num2.format(Math.abs(n));
   };
   const fmtSignedUsd = (v) => {
-    const n = finite(v);
+    const n = displayCents(v);
     if (n === null) return '—';
     if (Math.abs(n) < 0.005) return '$0.00';
     return (n > 0 ? '+$' : '−$') + num2.format(Math.abs(n));
@@ -66,7 +77,7 @@
     return (n > 0 ? '+' : '−') + Math.abs(n).toFixed(digits) + '%';
   };
   const toneClass = (v) => {
-    const n = finite(v);
+    const n = displayCents(v);
     if (n === null || Math.abs(n) < 0.005) return '';
     return n > 0 ? 'positive' : 'negative';
   };
@@ -84,15 +95,15 @@
     return node;
   };
 
-  const summary = BUNDLE.summary || {};
-  const daysMap = BUNDLE.days || {};
-  const series = summary.series || [];
-  const totals = summary.totals || {};
+  let summary = BUNDLE.summary || {};
+  let daysMap = BUNDLE.days || {};
+  let series = summary.series || [];
+  let totals = summary.totals || {};
   // Public actuals include partial real-time observations. The credit engine's
   // settled-only return has a different numerator and stays in the ledger.
   const returnPct = (pnl, capital) =>
     finite(pnl) !== null && finite(capital) > 0 ? 100 * pnl / capital : null;
-  const posted = summary.account_config?.total_posted_usd;
+  let posted = summary.account_config?.total_posted_usd;
 
   // Format ERCOT 0-indexed Central delivery hour (hb 0..23 = HE 01..24) into plain clock time + HE badge.
   function fmtClockBound(h24) {
@@ -288,6 +299,14 @@
     stampEl.textContent = [expStr, 'Simulated $500k Paper Account · Zero Live Capital'].filter(Boolean).join(' · ');
   }
 
+
+  // Use only awarded paper MW for a cleared-volume label. Pending DAM has no award.
+  function clearedVolume(book) {
+    if (book.stage === 'PRE_DAM_PENDING') return 'Pending DAM';
+    const cleared = finite(book.cleared_mw);
+    return cleared === null ? '—' : `${mwFmt.format(cleared)} MW`;
+  }
+
   function renderKpis() {
     const pack = currentDayPack();
     const sl = activeSleeveSummary(pack);
@@ -307,7 +326,7 @@
       v1.textContent = (live.n_days || 0) > 0 ? fmtSignedUsd(live.cum_exp_usd) : '—';
       v1.className = (live.n_days || 0) > 0 ? 'ev' : '';
 
-      l2.textContent = 'Prospective Actual';
+      l2.textContent = 'Prospective actual · Paper';
       if ((live.n_days || 0) === 0) {
         v2.textContent = '—';
         v2.className = '';
@@ -319,7 +338,7 @@
         v2.className = (live.cum_actual_usd || 0) > 0 ? 'up' : (live.cum_actual_usd || 0) < 0 ? 'down' : '';
       }
 
-      l3.textContent = `OOS Replay Actual (${rep.n_days || 0}d)`;
+      l3.textContent = `Replay paper (${rep.n_days || 0}d)`;
       v3.textContent = (rep.n_days || 0) > 0 ? fmtSignedUsd(rep.cum_actual_usd) : '—';
       v3.className = (rep.cum_actual_usd || 0) > 0 ? 'up' : (rep.cum_actual_usd || 0) < 0 ? 'down' : '';
 
@@ -334,13 +353,13 @@
       l1.textContent = 'Expected P&L';
       v1.textContent = '—';
       v1.className = '';
-      l2.textContent = 'Actual P&L';
+      l2.textContent = 'Actual P&L · Paper';
       v2.textContent = '—';
       v2.className = '';
       l3.textContent = 'Cleared · MW';
       v3.textContent = '0/0 · 0 MW';
       v3.className = '';
-      l4.textContent = '§4.4.10 DAM Credit';
+      l4.textContent = 'Modeled DAM credit';
       v4.textContent = '—';
       v4.className = '';
       return;
@@ -350,7 +369,7 @@
     v1.textContent = fmtSignedUsd(sl.expected_usd);
     v1.className = 'ev';
 
-    l2.textContent = sl.stage === 'INTRADAY_LIVE' ? 'Actual P&L (Partial RT)' : 'Actual P&L';
+    l2.textContent = sl.stage === 'INTRADAY_LIVE' ? 'Actual P&L · Partial RT' : 'Actual P&L · Paper';
     if (!sl.has_rt || finite(sl.actual_usd) === null) {
       v2.textContent = 'Pending RT';
       v2.className = 'pending';
@@ -360,10 +379,10 @@
     }
 
     l3.textContent = 'Cleared · MW';
-    v3.textContent = `${sl.cleared_orders}/${sl.n_orders} · ${mwFmt.format(sl.mw || 0)} MW`;
+    v3.textContent = `${sl.cleared_orders}/${sl.n_orders} · ${clearedVolume(sl)}`;
     v3.className = '';
 
-    l4.textContent = '§4.4.10 DAM Credit';
+    l4.textContent = 'Modeled DAM credit';
     v4.textContent = fmtUsd(sl.credit_usd);
     v4.className = '';
   }
@@ -445,7 +464,7 @@
         } else {
           ordCell.append(
             el('strong', `${d.cleared_orders}/${d.n_orders}`),
-            el('small', `${mwFmt.format(d.mw || 0)} MW`),
+            el('small', clearedVolume(d)),
           );
         }
 
@@ -485,8 +504,8 @@
         'strong',
         (live.n_days || 0) > 0
           ? live.has_rt
-            ? `Actual ${fmtSignedUsd(live.cum_actual_usd)} (${fmtPct(returnPct(live.cum_actual_usd, posted), 3)}) · Exp ${fmtSignedUsd(live.cum_exp_usd)}`
-            : `Exp ${fmtSignedUsd(live.cum_exp_usd)} · Actual Pending RT`
+            ? `Paper ${fmtSignedUsd(live.cum_actual_usd)} (${fmtPct(returnPct(live.cum_actual_usd, posted), 3)}) · Exp ${fmtSignedUsd(live.cum_exp_usd)}`
+            : `Exp ${fmtSignedUsd(live.cum_exp_usd)} · Paper result pending RT`
           : 'Pending first live day',
         live.has_rt ? toneClass(live.cum_actual_usd) : '',
       ),
@@ -499,7 +518,7 @@
       el(
         'strong',
         (rep.n_days || 0) > 0
-          ? `Actual ${fmtSignedUsd(rep.cum_actual_usd)} (${fmtPct(returnPct(rep.cum_actual_usd, posted), 2)} RoC) · Exp ${fmtSignedUsd(rep.cum_exp_usd)}`
+          ? `Paper ${fmtSignedUsd(rep.cum_actual_usd)} (${fmtPct(returnPct(rep.cum_actual_usd, posted), 2)} RoC) · Exp ${fmtSignedUsd(rep.cum_exp_usd)}`
           : '—',
         toneClass(rep.cum_actual_usd),
       ),
@@ -627,14 +646,17 @@
     }
     drawStatementDates(grid, cr);
 
-    if (noteEl) noteEl.textContent = '';
+    if (noteEl) {
+      noteEl.hidden = false;
+      noteEl.textContent = 'Paper results assume fills at published prices. Funding, market impact and account charges are excluded.';
+    }
   }
 
   function renderChart() {
     const titleEl = $('model-profile-title');
     const axisLabel = $('model-chart-axis-label');
     if (state.chartMode === 'cumulative') {
-      titleEl.textContent = 'Cumulative expected vs. actual · Separated by regime';
+      titleEl.textContent = 'Cumulative paper P&L · Replay and prospective';
       axisLabel.textContent = 'Delivery date · Click any day to inspect';
       drawCumulativeChart();
     } else {
@@ -646,8 +668,8 @@
             : state.sleeve === 'as_offer'
               ? ' · Ancillary Services'
               : '';
-      titleEl.textContent = `Hourly expected vs. actual P&L${suffix}`;
-      axisLabel.textContent = 'Delivery hour · CT · Click a bar to filter hours';
+      titleEl.textContent = `Hourly expected vs actual P&L${suffix}`;
+      axisLabel.textContent = 'Central time · Select an hour to filter results';
       drawHourlyChart();
     }
   }
@@ -681,155 +703,109 @@
     const pw = w - pad.l - pad.r;
     const ph = h - pad.t - pad.b;
 
-    const dayHasRt = Boolean(pack.book && pack.book.has_rt);
-
-    // Compute plotted bar values (Actual when RT exists, Expected when Pending RT) AND Expected reference markers
-    const eoBar = hourly.map((r) => (r.eo_has_rt ? finite(r.eo_actual_usd) || 0 : finite(r.eo_exp_usd) || 0));
-    const ebBar = hourly.map((r) => (r.eb_has_rt ? finite(r.eb_actual_usd) || 0 : finite(r.eb_exp_usd) || 0));
-    const asBar = hourly.map((r) => (r.as_has_rt ? finite(r.as_actual_usd) || 0 : finite(r.as_exp_usd) || 0));
-    const expRef = hourly.map((r) => rowExp(r) || 0);
-    const singleBar = hourly.map((r) => {
-      const act = rowActual(r);
-      return act !== null ? act : rowExp(r) || 0;
-    });
-
-    let yMin = 0;
-    let yMax = 0;
-    for (let i = 0; i < 24; i++) {
-      yMax = Math.max(yMax, expRef[i]);
-      yMin = Math.min(yMin, expRef[i]);
-      if (state.sleeve === 'all') {
-        yMax = Math.max(yMax, Math.max(0, eoBar[i]) + Math.max(0, ebBar[i]) + Math.max(0, asBar[i]));
-        yMin = Math.min(yMin, Math.min(0, eoBar[i]) + Math.min(0, ebBar[i]) + Math.min(0, asBar[i]));
-      } else {
-        yMax = Math.max(yMax, singleBar[i]);
-        yMin = Math.min(yMin, singleBar[i]);
-      }
-    }
-    if (yMax === yMin) yMax = 10;
-    const span = Math.max(1, yMax - yMin);
-    yMax += span * 0.14;
-    if (yMin < 0) yMin -= span * 0.14;
-
-    const yPos = (v) => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
-    const zeroY = yPos(0);
+    // Keep the original product forecasts in the columns for all 24 hours.
+    // A horizontal white bar marks the signed net from observed prices only.
+    const active = ({ energy_offer:'eo', energy_bid:'eb', as_offer:'as' })[state.sleeve];
+    const legs = [
+      ['eo', 'Offers', COLORS.eo],
+      ['eb', 'Bids', COLORS.eb],
+      ['as', 'Reserves', COLORS.asBar],
+    ].filter(([key]) => !active || active === key);
+    const amounts = hourly.map((r) => ({
+      forecast: legs.map(([key, name, fill]) => ({name, fill, val: finite(r[key + '_exp_usd']) || 0})),
+      expected: rowExp(r),
+      actual: rowActual(r),
+    }));
+    const marked = amounts.map((v, i) => v.actual === null ? -1 : i).filter(i => i >= 0);
+    const last = marked.at(-1);
+    const focus = state.hour !== null && Number.isInteger(state.hour) ? state.hour : last;
+    const positive = '#73e4b9', negative = '#ff877e';
+    const actualColor = (v) => v < 0 ? negative : v > 0 ? positive : '#f2eee7';
+    const min = Math.min(0, ...amounts.flatMap(({forecast, actual}) => [
+      actual ?? 0, forecast.reduce((sum, x) => sum + Math.min(0, x.val), 0),
+    ]));
+    const max = Math.max(0, ...amounts.flatMap(({forecast, actual}) => [
+      actual ?? 0, forecast.reduce((sum, x) => sum + Math.max(0, x.val), 0),
+    ]));
+    const raw = (max - min || 4) / 4;
+    const unit = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = ([1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find(v => v * unit >= raw) || 10) * unit;
+    const bottom = Math.floor(min / step), top = max === min ? 4 : Math.ceil(max / step);
+    const yPos = v => pad.t + (top - v / step) * ph / (top - bottom);
     const stepX = pw / 24;
-    const labels = axisLabels(24, stepX, 24, state.hour);
-    const barW = Math.max(6, Math.min(20, stepX * 0.62));
-
-    const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': 'Hourly Expected vs Actual P&L' });
-    for (let t = 0; t <= 4; t++) {
-      const tv = yMin + ((yMax - yMin) * t) / 4;
-      const y = yPos(tv);
-      svg.append(svgEl('line', { x1: pad.l, x2: w - pad.r, y1: y, y2: y, stroke: '#2c2a2e', 'stroke-width': 1 }));
-      svg.append(svgEl('text', { x: pad.l - 7, y: y + 4, 'text-anchor': 'end' }, `$${Math.round(tv)}`));
+    const svg = svgEl('svg', {viewBox: `0 0 ${w} ${h}`, role: 'img',
+      'aria-label': 'Hourly expected P&L by product. Horizontal white bars show actual paper P&L from available real-time prices.'});
+    const tickPrice = new Intl.NumberFormat('en-US', {
+      maximumFractionDigits: Math.max(0, Math.min(3, 1 - Math.floor(Math.log10(step)))),
+      notation: Math.max(max,-min) >= 1000 ? 'compact' : 'standard',
+    });
+    for (let t = bottom; t <= top; t++) {
+      const y = yPos(t * step);
+      svg.append(svgEl('line', {x1:pad.l, x2:w-pad.r, y1:y, y2:y, 'data-axis-usd':t * step, stroke:t ? '#363238' : '#776d66','stroke-width':t ? 1 : 1.3}));
+      svg.append(svgEl('text', {x:pad.l-7, y:y+4, 'text-anchor':'end'}, (t < 0 ? '−$' : '$') + tickPrice.format(Math.abs(t)*step)));
     }
-    svg.append(svgEl('line', { x1: pad.l, x2: w - pad.r, y1: zeroY, y2: zeroY, stroke: '#5c5853', 'stroke-width': 1.25 }));
-
-    for (let i = 0; i < 24; i++) {
-      const row = hourly[i];
+    const labels = axisLabels(24, stepX, 24, state.hour);
+    const barW = Math.min(26, stepX * 0.64);
+    const actualW = Math.min(32, stepX * 0.82);
+    const actualH = stepX < 14 ? 2.7 : 3.2;
+    for (let i = 0; i < hourly.length; i++) {
+      const row = hourly[i], {forecast,expected,actual} = amounts[i];
       const cx = pad.l + stepX * (i + 0.5);
-      const bx = cx - barW / 2;
       const isSelected = state.hour === i;
-      const hrHasRt = rowHasRt(row);
-
-      if (isSelected) {
-        svg.append(svgEl('rect', { x: pad.l + stepX * i + 1, y: pad.t, width: Math.max(2, stepX - 2), height: ph, fill: '#f6c8761c', rx: 4 }));
+      const hrHasRt = actual !== null;
+      const bx = cx - barW / 2;
+      if (isSelected || (i === last && state.hour == null)) {
+        svg.append(svgEl('rect', {x:pad.l + stepX*i, y:pad.t, width:stepX, height:ph,
+          fill: isSelected ? '#f6c87620' : '#fff7dc0a', rx:3}));
       }
-      if (state.sleeve === 'all') {
-        let posTop = 0;
-        let negBot = 0;
-        for (const [val, fill, isRtSeg] of [
-          [eoBar[i], COLORS.eo, Boolean(row.eo_has_rt)],
-          [ebBar[i], COLORS.eb, Boolean(row.eb_has_rt)],
-          [asBar[i], COLORS.asBar, Boolean(row.as_has_rt)],
-        ]) {
-          if (Math.abs(val) < 0.005) continue;
-          const y1 = val >= 0 ? yPos(posTop + val) : yPos(negBot);
-          const y2 = val >= 0 ? yPos(posTop) : yPos(negBot + val);
-          if (val >= 0) posTop += val;
-          else negBot += val;
-          const attrs = {
-            x: bx,
-            y: Math.min(y1, y2),
-            width: barW,
-            height: Math.max(2, Math.abs(y2 - y1)),
-            fill,
-            opacity: isRtSeg ? 0.94 : 0.52,
-            rx: 2,
-          };
-          if (!isRtSeg) {
-            attrs.stroke = fill;
-            attrs['stroke-width'] = 1;
-            attrs['stroke-dasharray'] = '2.5 2';
-          }
-          svg.append(svgEl('rect', attrs));
-        }
-      } else {
-        const val = singleBar[i];
-        if (Math.abs(val) >= 0.005) {
-          const y1 = yPos(Math.max(0, val));
-          const y2 = yPos(Math.min(0, val));
-          const fill = val < 0 ? COLORS.neg : state.sleeve === 'energy_offer' ? COLORS.eo : state.sleeve === 'energy_bid' ? COLORS.eb : COLORS.asBar;
-          const attrs = {
-            x: bx,
-            y: Math.min(y1, y2),
-            width: barW,
-            height: Math.max(2, Math.abs(y2 - y1)),
-            fill,
-            opacity: hrHasRt ? 0.94 : 0.52,
-            rx: 2,
-          };
-          if (!hrHasRt) {
-            attrs.stroke = fill;
-            attrs['stroke-width'] = 1;
-            attrs['stroke-dasharray'] = '2.5 2';
-          }
-          svg.append(svgEl('rect', attrs));
-        }
+      let up = 0, down = 0;
+      for (const {name,fill,val} of forecast) {
+        if (Math.abs(val) < 0.005) continue;
+        const y1 = yPos(val > 0 ? up : down);
+        if (val > 0) up += val; else down += val;
+        const y2 = yPos(val > 0 ? up : down);
+        const bar = svgEl('rect', {
+          x:bx,y:val > 0 ? Math.min(y2,y1-1.25) : y1, width:barW, height:Math.max(1.25, Math.abs(y2-y1)),
+          rx:Math.min(2,barW/4), fill, 'fill-opacity':0.65,
+          stroke:fill, 'stroke-width':0.75, 'stroke-opacity':0.85, 'stroke-dasharray':'2.5 2',
+          'data-basis':'forecast', 'data-hour':i, 'data-usd':val, 'data-product':name,
+        });
+        bar.append(svgEl('title', {}, `${fmtHourTick(i)} · ${name} expected ${fmtSignedUsd(val)}`));
+        svg.append(bar);
       }
-
-      // Overlay crisp Expected reference tick on hours where Actual RT is plotted
-      if (hrHasRt && row.n_orders > 0 && Math.abs(expRef[i]) >= 0.005) {
-        const ey = yPos(expRef[i]);
-        svg.append(svgEl('line', { x1: bx - 1.5, x2: bx + barW + 1.5, y1: ey, y2: ey, stroke: '#141316', 'stroke-width': 3.6, 'stroke-linecap': 'round' }));
-        svg.append(svgEl('line', { x1: bx - 1.5, x2: bx + barW + 1.5, y1: ey, y2: ey, stroke: COLORS.expMarker, 'stroke-width': 2, 'stroke-linecap': 'round' }));
+      if (hrHasRt) {
+        // Draw last so the result stays visible over a forecast or on zero.
+        // The vertical center, including for tiny losses, is the exact dollar value.
+        const bar = svgEl('rect', {
+          x:cx - actualW / 2, y:yPos(actual) - actualH / 2, width:actualW, height:actualH, rx:0.7,
+          fill:'#ffffff', stroke:'#141316', 'stroke-width':2, 'paint-order':'stroke',
+          'data-basis':'paper', 'data-series':'actual', 'data-hour':i, 'data-usd':actual,
+        });
+        bar.append(svgEl('title', {}, `${fmtHourTick(i)} · Actual P&L ${fmtSignedUsd(actual)}`));
+        svg.append(bar);
       }
-
       if (labels.has(i)) {
-        svg.append(svgEl('text', { x: cx, y: h - 8, 'text-anchor': 'middle', class: isSelected ? 'selected-tick' : '' }, fmtHourTick(i)));
+        svg.append(svgEl('text', {x:cx,y:h-8,'text-anchor':'middle',class:isSelected?'selected-tick':''},fmtHourTick(i)));
       }
-
-      const hit = svgEl('rect', { x: pad.l + stepX * i, y: pad.t, width: stepX, height: ph, fill: 'transparent', style: 'cursor:pointer' });
+      const hit = svgEl('rect', {x:pad.l + stepX*i, y:pad.t,width:stepX,height:ph,fill:'transparent',
+        style:'cursor:pointer', 'data-inspect-hour':i, 'aria-label':`${fmtHourRangeHe(i)} · Expected ${fmtSignedUsd(expected)} · Actual ${hrHasRt ? fmtSignedUsd(actual) : 'pending RT'}`});
       hit.addEventListener('mouseenter', () => {
         tip.hidden = false;
-        const expV = rowExp(row);
-        const actV = rowActual(row);
-        const stageTxt = hrHasRt ? (STAGE_LABEL[row.stage] || row.stage) : 'DA cleared · Pending RT';
-        const lines = [el('strong', `${fmtHourRangeHe(row.hour)} CT · ${stageTxt}`)];
-        if (state.sleeve === 'all') {
-          const ebPartExp = (row.eb_mw || 0) > 0 ? ` · Bid ${fmtSignedUsd(row.eb_exp_usd)}` : '';
-          lines.push(
-            el('div', `Expected: ${fmtSignedUsd(expV)} (Offer ${fmtSignedUsd(row.eo_exp_usd)}${ebPartExp} · AS ${fmtSignedUsd(row.as_exp_usd)})`),
-          );
-          if (actV !== null) {
-            const eoActStr = row.eo_has_rt ? fmtSignedUsd(row.eo_actual_usd) : 'Pending RT';
-            const ebActPart = (row.eb_mw || 0) > 0 ? ` · Bid ${row.eb_has_rt ? fmtSignedUsd(row.eb_actual_usd) : 'Pending RT'}` : '';
-            const asActStr = row.as_has_rt ? fmtSignedUsd(row.as_actual_usd) : 'Pending RT';
-            lines.push(el('div', `Actual: ${fmtSignedUsd(actV)} (Offer ${eoActStr}${ebActPart} · AS ${asActStr})`));
-          } else {
-            lines.push(el('div', `Actual: Pending RT (${row.n_cleared}/${row.n_orders} cleared)`));
-          }
-        } else {
-          lines.push(el('div', `Expected: ${fmtSignedUsd(expV)}`));
-          if (actV !== null) {
-            lines.push(el('div', `Actual: ${fmtSignedUsd(actV)}`));
-          } else {
-            lines.push(el('div', 'Actual: Pending RT'));
-          }
+        const status = hrHasRt ? STAGE_LABEL[row.stage] || row.stage : row.stage === 'PRE_DAM_PENDING' ? 'Before DAM' : 'Pending RT';
+        const lines = [
+          el('strong', `${fmtHourRangeHe(row.hour)} CT · ${status}`),
+          el('div', `Expected ${fmtSignedUsd(expected)}`),
+          el('div', `Actual P&L ${hrHasRt ? fmtSignedUsd(actual) : 'pending RT'}`),
+        ];
+        if (!active) for (const [key,name] of legs) {
+          const result = row[key+'_has_rt'] ? finite(row[key+'_actual_usd']) : null;
+          const exp = finite(row[key+'_exp_usd']) || 0;
+          if (result === null && !exp && !row[key+'_mw']) continue;
+          lines.push(el('div', `${name} · ${fmtSignedUsd(exp)} / ${result === null ? 'Pending' : fmtSignedUsd(result)}`));
         }
+        lines.push(el('div', `Whole book · ${row.n_cleared}/${row.n_orders} cleared in simulation`));
         tip.replaceChildren(...lines);
-        tip.style.left = Math.min(Math.max(12, cx - 122), Math.max(12, w - 255)) + 'px';
+        tip.style.left = Math.max(6, Math.min(w - tip.offsetWidth - 6, cx - tip.offsetWidth/2)) + 'px';
         tip.style.top = '18px';
       });
       hit.addEventListener('click', () => {
@@ -838,25 +814,27 @@
       });
       svg.append(hit);
     }
-    svg.addEventListener('mouseleave', () => {
-      tip.hidden = true;
-    });
+    svg.addEventListener('mouseleave', () => { tip.hidden = true; });
     box.append(svg);
 
-    const addSw = (label, color, cls) => {
+    const key = (name, color, cls) => {
       const sp = el('span');
       const sw = document.createElement('i');
-      if (cls) sw.className = cls;
       sw.style.setProperty('--key', color);
-      sp.append(sw, document.createTextNode(label));
+      sw.className = cls;
+      sp.append(sw, document.createTextNode(name));
       legend.append(sp);
     };
-    const modeTag = dayHasRt ? 'Actual' : 'Expected';
-    if (state.sleeve === 'all' || state.sleeve === 'energy_offer') addSw(`Offers (${modeTag})`, COLORS.eo);
-    if (state.sleeve === 'all' || state.sleeve === 'energy_bid') addSw(`Bids (${modeTag})`, COLORS.eb);
-    if (state.sleeve === 'all' || state.sleeve === 'as_offer') addSw(`AS (${modeTag})`, COLORS.asBar);
-    if (dayHasRt) addSw('Expected P&L', COLORS.expMarker, 'line');
-    else legend.append(el('span', '· Actual: Pending RT'));
+    for (const [,name,fill] of legs) key(name, fill, 'fc-expected');
+    key('Actual P&L', '#ffffff', 'fc-actual');
+    const status = el('span', undefined, 'paper-basis-key');
+    if (focus != null && amounts[focus]) {
+      const r = amounts[focus];
+      const value = el('b', 'Actual ' + (r.actual === null ? 'pending RT' : fmtSignedUsd(r.actual)));
+      if (r.actual !== null) value.style.color = actualColor(r.actual);
+      status.append(el('span', fmtHourRangeHe(focus) + ' CT'), el('span', 'Expected ' + fmtSignedUsd(r.expected)), value);
+    } else status.textContent = 'Expected P&L · Awaiting real-time prices';
+    legend.append(status);
   }
 
   function drawCumulativeChart() {
@@ -890,7 +868,7 @@
 
     const xPos = (i) => pad.l + (series.length === 1 ? pw / 2 : (pw * i) / (series.length - 1));
     const yPos = (v) => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
-    const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': 'Cumulative Expected vs Actual P&L' });
+    const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': 'Cumulative Expected vs Paper P&L' });
 
     for (let t = 0; t <= 4; t++) {
       const tv = yMin + ((yMax - yMin) * t) / 4;
@@ -971,8 +949,8 @@
           const actCumStr = pt.has_rt && finite(pt.cum_actual_usd) !== null ? fmtSignedUsd(pt.cum_actual_usd) : 'Pending RT';
           tip.replaceChildren(
             el('strong', `${fmtDayFull(pt.day)} · ${regLbl}`),
-            el('div', `Daily Expected: ${fmtSignedUsd(pt.expected_usd)} · Actual: ${actDayStr}`),
-            el('div', `Regime Cum Exp: ${fmtSignedUsd(pt.cum_exp_usd)} · Cum Actual: ${actCumStr}`),
+            el('div', `Daily forecast ${fmtSignedUsd(pt.expected_usd)} · Paper result ${actDayStr}`),
+            el('div', `Cumulative forecast ${fmtSignedUsd(pt.cum_exp_usd)} · Paper total ${actCumStr}`),
             el('div', `Cleared: ${pt.cleared_orders}/${pt.n_orders} · MW: ${mwFmt.format(pt.total_mw || 0)}`),
           );
         } else {
@@ -1003,8 +981,8 @@
       sp.append(sw, document.createTextNode(label));
       legend.append(sp);
     };
-    addLine('OOS Replay Actual', COLORS.replay, 'line');
-    addLine('Prospective Actual', COLORS.live, 'line');
+    addLine('Replay paper', COLORS.replay, 'line');
+    addLine('Prospective paper', COLORS.live, 'line');
     addLine('Expected P&L', COLORS.expLine, 'dashed');
   }
 
@@ -1015,7 +993,7 @@
     { key: 'as_mw', label: 'AS MW' },
     { key: 'n_cleared', label: 'Cleared' },
     { key: 'exp_val', label: 'Expected $' },
-    { key: 'act_val', label: 'Actual $' },
+    { key: 'act_val', label: 'Paper $' },
     { key: 'stage', label: 'Status', align: 'left' },
   ];
 
@@ -1026,7 +1004,7 @@
     { key: 'n_hours', label: 'Active Hours', align: 'left' },
     { key: 'mw', label: 'MW (Clr / Sub)' },
     { key: 'expected_usd', label: 'Expected $' },
-    { key: 'actual_usd', label: 'Actual $' },
+    { key: 'actual_usd', label: 'Paper $' },
   ];
 
   function renderTable() {
@@ -1130,7 +1108,7 @@
         tbody.append(tr);
       }
       noteEl.textContent =
-        'Portfolio exposure aggregated by ERCOT Hub, Load Zone, Resource Node, and Ancillary Service product. Expected $ reflects ex-ante cleared expectations; Actual $ populates once Real-Time settlements publish.';
+        'Location totals use simulated awards. Paper results use published real-time prices. Pending hours remain forecasts.';
       return;
     }
 
@@ -1340,7 +1318,7 @@
       tbody.append(tr);
     }
     noteEl.textContent =
-      'Expected $ shows the model’s pre-delivery expectation for cleared positions; Actual $ shows realized ERCOT settlement P&L once Real-Time prices publish ("Pending RT" before delivery). Switch to Book Locations to inspect every active Hub, Load Zone, Resource Node, and AS product.';
+      'Expected values use the forecast. Paper results use published real-time prices. Pending hours remain forecasts.';
   }
 
   function renderAll() {
@@ -1464,9 +1442,67 @@
   if (state.day) renderAll();
 
   // Follow midnight only for viewers on the current day. Preserve historical selections.
+  // Only the hosted site can request a release. Keep the portable file offline.
+  // Read the JSON body of our own export as data. Never run downloaded statements.
+  let fetchingBook = false;
+  let lastBookPoll = Date.now();
+  function assignBundle(packet) {
+    BUNDLE = packet;
+    summary = packet.summary;
+    series = summary.series;
+    totals = summary.totals;
+    daysMap = packet.days;
+    posted = summary.account_config?.total_posted_usd;
+  }
+  async function updateBook() {
+    if (!window.ERCOT_PUBLIC_SITE || !/^https?:$/.test(location.protocol) || view.hidden ||
+        document.hidden || fetchingBook || Date.now()-lastBookPoll < 120000 || document.querySelector('dialog[open]')) return;
+    lastBookPoll = Date.now();
+    fetchingBook = true;
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 18000);
+    try {
+      const response = await fetch('./model-data.js', {cache:'no-cache',signal:abort.signal});
+      if (!response.ok) throw new Error('Export unavailable');
+      const raw = (await response.text()).trim();
+      const prefix = 'window.ERCOT_MODEL_PUBLIC_SHOWCASE=';
+      if (!raw.startsWith(prefix) || !raw.endsWith(';')) throw new Error('Unexpected export');
+      const packet = JSON.parse(raw.slice(prefix.length,-1));
+      if (!(Date.parse(packet.exported_utc) > Date.parse(BUNDLE.exported_utc))) return;
+      if (packet.schema_version !== BUNDLE.schema_version || !packet.summary?.totals ||
+          !Array.isArray(packet.summary.series) || !packet.days?.[state.day] ||
+          !packet.summary.series.some(r => r.day===state.day)) throw new Error('Incomplete export');
+      const oldDay = currentDayPack();
+      const nextDay = packet.days[state.day];
+      if ((oldDay?.available && (!nextDay.available || !nextDay.book || nextDay.hourly?.length!==24)) ||
+          (oldDay?.hourly || []).some((r,i)=>r.has_rt && !nextDay.hourly?.[i]?.has_rt))
+        throw new Error('Missing previously published hour');
+      if (view.hidden || document.hidden || document.querySelector('dialog[open]')) return;
+      const prior = BUNDLE;
+      try {
+        assignBundle(packet);
+        populateSelectors();
+        renderAll();
+        window.ERCOT_MODEL_PUBLIC_SHOWCASE = packet;
+      } catch (error) {
+        assignBundle(prior);
+        populateSelectors();
+        renderAll();
+        throw error;
+      }
+    } catch {
+      const stamp = $('model-stamp');
+      if (stamp && !stamp.textContent.includes('refresh unavailable')) stamp.append(' · Latest refresh unavailable');
+    } finally {
+      clearTimeout(timer);
+      fetchingBook = false;
+    }
+  }
+
   let lastDay = effectiveTodayCt();
   function refreshCalendar() {
     const today = effectiveTodayCt();
+    if (today === lastDay) updateBook();
     if (!state.day || lastDay === today) return;
     if (state.day === lastDay) {
       state.day = pickDefaultDay();
@@ -1475,6 +1511,7 @@
     lastDay = today;
     renderAll();
   }
+  window.addEventListener('ercot:model-tab-shown', updateBook);
   window.addEventListener('pageshow', refreshCalendar);
   document.addEventListener('visibilitychange', refreshCalendar);
   window.setInterval(refreshCalendar, 30000);

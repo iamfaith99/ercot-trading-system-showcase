@@ -3733,6 +3733,13 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-site .mast-tools .appearance span,
   .private-desk .mast-tools .appearance span { display: none; }
 }
+/* The private label takes additional space. Keep all three tabs and the
+   help and appearance controls accessible at intermediate tablet widths. */
+@media (min-width: 801px) and (max-width: 1024px) {
+  .private-desk .mast-wrap { flex-wrap:wrap; gap:0; padding-top:13px; height:auto; }
+  .private-desk .view-nav { order:3; width:100%; height:48px; gap:24px; }
+  .private-desk .view-nav .icon { display:block; }
+}
 @media (min-width: 481px) and (max-width: 1340px) {
   .public-showcase .hubs.comparing.model-hubs .hub-row {
     grid-template-columns: minmax(104px,1.4fr) minmax(61px,0.75fr) repeat(2,minmax(70px,0.85fr));
@@ -3761,4 +3768,59 @@ button, .input-icon, .date-box, .model-watch-card {
 @media (max-width: 360px) {
   .public-showcase #model-view .auction-filters { grid-template-columns: minmax(0, 1fr); }
   .public-showcase #model-view .auction-filters .picker:first-child { grid-column: auto; }
+}
+
+/* Keep the basis explanation on its own line at phone and split-screen widths. */
+#model-fc-legend .paper-basis-key {
+  flex: 1 0 100%;
+  color: #d4d0ca;
+  line-height: 1.45;
+  font-size: 12px;
+}
+#model-view .profile-bottom:has(.paper-basis-key) {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#model-fc-legend:has(.paper-basis-key) { gap: 8px 16px; }
+@media (max-width: 760px) {
+  #model-view #model-chart-axis-label { flex-basis: 100%; line-height: 1.4; text-align: left; }
+}
+
+/* Match the white horizontal mark used at the observed hourly value. */
+#model-fc-legend i.fc-actual {
+  width:19px; height:3px; border-radius:1px;
+  background:#fff; box-shadow:0 0 0 1px #141316;
+}
+#model-fc-legend i.fc-expected { opacity:.83; }
+#model-fc-legend .paper-basis-key {
+  flex-wrap:wrap; gap:4px 15px; font-variant-numeric:tabular-nums;
+}
+#model-fc-legend .paper-basis-key b { font-weight:650; }
+#model-fc-tip { max-width:calc(100% - 22px); }
+#model-fc-chart [data-series="actual"] { filter:drop-shadow(0 1px 2px #0004); }
+
+/* The same reported quarters remain visible on a phone and in the full desk. */
+#rt-intervals:not([hidden]) {
+  display:grid; grid-template-columns:1.15fr repeat(4, minmax(0, 1fr)); gap:0;
+  padding:11px 0; margin:5px 0 7px; border-block:1px solid #ffffff16;
+  font-variant-numeric:tabular-nums;
+}
+#rt-intervals > div { min-width:0; display:flex; flex-direction:column; gap:4px; }
+#rt-intervals .rt-interval { padding-inline:9px; text-align:center; border-left:1px solid #ffffff14; }
+#rt-intervals span { color:#c9c3bd; font-size:11px; line-height:1.35; white-space:nowrap; }
+#rt-intervals strong { color:#ff9c90; font-size:14px; font-weight:625; line-height:1.35; }
+#rt-intervals .rt-interval-title strong { color:#f4e8d7; font-size:12px; }
+#rt-intervals .rt-pending strong { color:#8d8787; }
+#auction-view .profile { container: profile / inline-size; }
+@container profile (max-width:535px) {
+  #rt-intervals:not([hidden]) { grid-template-columns:repeat(4, minmax(0,1fr)); padding:8px 0 10px; }
+  #rt-intervals .rt-interval-title { grid-column:1 / -1; flex-direction:row; justify-content:space-between; margin-bottom:8px; }
+  #rt-intervals .rt-interval { padding-inline:1px; }
+  #rt-intervals .rt-interval:nth-child(2) { border-left:0; }
+  #rt-intervals .rt-interval strong { font-size:clamp(11px,4cqi,14px); overflow-wrap:anywhere; }
+  #rt-intervals .rt-interval span { font-size:10px; }
+  #auction-view #compare-prices { gap:8px 15px; justify-content:space-between; }
+  #auction-view #compare-prices span { font-size:11px; }
+  #auction-view #compare-prices strong { font-size:clamp(16px,5.8cqi,22px); }
 }

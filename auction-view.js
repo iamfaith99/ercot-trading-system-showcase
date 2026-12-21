@@ -61,7 +61,10 @@
       else btn.removeAttribute('aria-current');
     }
     if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
-    if (auction && chartState) window.requestAnimationFrame(drawProfile);
+    if (auction && chartState) {
+      window.requestAnimationFrame(drawProfile);
+      if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value,true);
+    }
   }
   function navigate() {
     if (location.hash === '#positioning') show('positioning');
@@ -178,10 +181,57 @@
     const v = a.filter(Number.isFinite).sort((a,b) => a-b);
     return { n: v.length, value: v.length ? (v[Math.floor((v.length-1)/2)] + v[Math.floor(v.length/2)]) / 2 : null };
   }
+  // Only complete rows supply the hourly settlement column. The intrahour
+  // display is a separate calculation from the reported 15-minute readings.
+  function rtReading(q) {
+    const missing = {value:null, count:0, partial:false};
+    if (!q || q.conflict) return missing;
+    const prices = Array.isArray(q.quarters) && q.quarters.length === 4 ? q.quarters.filter(Number.isFinite) : [];
+    if (Number.isFinite(q.price)) {
+      if (q.quarters && prices.length !== 4) return missing;
+      return {value:q.price, count:4, partial:false};
+    }
+    if (!prices.length || prices.length === 4) return missing;
+    return {value:prices.reduce((a,b) => a+b,0)/prices.length, count:prices.length, partial:true};
+  }
   function matched(day, h, selected) {
-    const pairs = selected.map((p) => [at(day, 0, p.code, h), rtAt(p.code, h)?.price]);
-    const both = pairs.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
-    return [medianOf((both.length ? both : pairs).map((r) => r[0])), medianOf(both.map((r) => r[1]))];
+    const pairs = selected.map(p => {
+      const item = rtAt(p.code,h);
+      return {da:at(day,0,p.code,h), rt:rtReading(item), item};
+    });
+    const both = pairs.filter(p => Number.isFinite(p.da) && Number.isFinite(p.rt.value));
+    const base = both.length ? both : pairs;
+    const da = medianOf(base.map(p => p.da));
+    const real = medianOf(both.map(p => p.rt.value));
+    real.quarters = [0,1,2,3].map(i => medianOf(both.map(p => p.item?.quarters?.[i])));
+    real.partial = both.some(p => p.rt.partial);
+    real.minCount = both.length ? Math.min(...both.map(p => p.rt.count)) : 0;
+    real.maxCount = both.length ? Math.max(...both.map(p => p.rt.count)) : 0;
+    real.coverage = (real.minCount === real.maxCount ? String(real.minCount) : real.minCount+'–'+real.maxCount) + '/4';
+    return [da, real];
+  }
+  function showIntervals(h, real) {
+    const strip = el('rt-intervals');
+    if (!strip) return;
+    strip.replaceChildren();
+    strip.hidden = !real;
+    if (!real) return;
+    const {hb, repeated} = parseSlot(h);
+    const clockHour = fmtClockBound(hb);
+    const label = html('div',null,'rt-interval-title');
+    label.append(html('span', '15-minute RT'), html('strong',
+      real.n ? (real.partial ? real.coverage + ' received' : 'Complete') : 'Pending'));
+    strip.append(label);
+    real.quarters.forEach(({n,value},i) => {
+      const time = clockHour.num + ':' + ['00','15','30','45'][i] + ' ' + clockHour.mer + (repeated ? '*' : '');
+      const cell = html('div',null,'rt-interval');
+      cell.append(html('span', time), html('strong', n ? currency.format(value) : '—'));
+      cell.title = n ? time + ' CT · ' + n + (n===1 ? ' location' : ' locations') + ' · ' + quoted.format(value) + '/MWh' : 'No verified price';
+      cell.dataset.interval = String(i);
+      cell.dataset.locations = String(n);
+      if (!n) cell.classList.add('rt-pending');
+      strip.append(cell);
+    });
   }
   function rtMissing(q, h) {
     if (q?.conflict) return 'Conflict';
@@ -192,8 +242,8 @@
     const current = +new Intl.DateTimeFormat('en-US',{hour:'2-digit',hourCycle:'h23',timeZone:'America/Chicago'}).format(now);
     return date.value > today || (date.value === today && Number(h.slice(0,2)) > current) ? 'Pending' : 'No data';
   }
-  function lastRT(slots) {
-    return slots.filter((h) => points.some((p) => Number.isFinite(rtAt(p.code,h)?.price))).at(-1);
+  function lastRT(slots, selected) {
+    return slots.filter(h => selected.some(p => rtReading(rtAt(p.code,h)).count)).at(-1);
   }
   async function fetchRT(d, force=false) {
     if (!pairedView || !d || (rt.day === d && (!force || rt.request))) return;
@@ -211,6 +261,7 @@
       } else if (window.ERCOT_RT_BASE) {
         const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json', {cache:'no-cache',signal:request.signal});
         if (res.status === 404) {
+          if (rt.packet?.day === d && Object.keys(rt.packet.points).length) throw new Error('Missing previously loaded prices');
           packet = { day: d, points: {} };
         } else {
           if (!res.ok) throw new Error('Price feed unavailable');
@@ -222,6 +273,11 @@
         packet = await res.json();
       }
       if (request !== rt.request || packet.day !== d || !packet.points) throw new Error('Invalid RT day');
+      if (rt.packet?.day===d && rt.packet.checked && packet.checked &&
+          Date.parse(packet.checked) < Date.parse(rt.packet.checked)) throw new Error('Stale RT response');
+      if (rt.packet?.day===d && Object.values(rt.packet.points||{}).some(hours =>
+          Object.values(hours).some(q => rtReading(q).count)) && !Object.values(packet.points).some(hours =>
+          Object.values(hours).some(q => rtReading(q).count || q.conflict))) throw new Error('Empty RT response');
       rt.packet = packet;
     } catch {
       if (rt.request === request) rt.failed = true;
@@ -234,18 +290,28 @@
     }
   }
   function rtSummary(slots, selected) {
-    const last = lastRT(slots);
-    const n = selected.filter((p) => Number.isFinite(rtAt(p.code, hour.value)?.price)).length;
+    const last = lastRT(slots, selected);
+    const reads = selected.map(p => rtReading(rtAt(p.code,hour.value))).filter(v => v.count);
+    const n = reads.length;
+    const partial = reads.some(v => v.partial);
     const fullHours = slots.filter((h) => selected.every((p) => Number.isFinite(rtAt(p.code,h)?.price))).length;
+    const lastSlot = last ? parseSlot(last) : null;
+    const q = last ? Math.max(...selected.map(p => {
+      const item = rtAt(p.code,last);
+      if (!rtReading(item).count) return -1;
+      return item.quarters?.findLastIndex(Number.isFinite) ?? 3;
+    })) : -1;
+    const end = lastSlot && q >= 0 ? fmtClockBound(lastSlot.hb + (q===3 ? 1 : 0)) : null;
+    const through = end ? end.num + ':' + ['15','30','45','00'][q] + ' ' + end.mer + (lastSlot.repeated?'*':'') : '';
     const msg = rt.failed ? (rt.packet ? 'RT refresh failed · last reading shown' : 'RT unavailable · DA remains available')
       : !rt.packet ? 'Loading real-time prices…'
-      : last ? 'Latest RT · ' + hourLabel(last) + ' CT'
-      : date.value >= chicagoDay.format(new Date()) ? 'Awaiting real-time prices' : 'No complete RT hours';
+      : last ? 'Latest RT · through ' + through + ' CT'
+      : date.value >= chicagoDay.format(new Date()) ? 'Awaiting real-time prices' : 'No verified RT prices';
     const stamp = rt.packet?.checked ? (window.ERCOT_SNAPSHOT ? clock : shortClock).format(new Date(rt.packet.checked)) : '';
-    const coverage = (last === hour.value ? '' : hourLabel(hour.value) + ' · ') + n + '/' + selected.length + ' locations';
+    const coverage = (last === hour.value ? '' : hourLabel(hour.value) + ' · ') + n + '/' + selected.length + ' locations' + (partial ? ' · Partial RT' : '');
     el('rt-status').textContent = msg + (rt.packet ? '  ·  ' + coverage : '')
       + (rt.packet && date.value < chicagoDay.format(new Date()) ? '  ·  ' + fullHours + '/' + slots.length + ' complete hours' : '')
-      + (stamp ? '  ·  ' + (window.ERCOT_SNAPSHOT && !window.ERCOT_PUBLIC_SITE ? 'Captured ' : 'Updated ') + stamp + ' CT' : '');
+      + (stamp ? '  ·  ' + (window.ERCOT_SNAPSHOT && !window.ERCOT_PUBLIC_SITE ? 'Captured ' : 'Checked ') + stamp + ' CT' : '');
     el('rt-status').className = rt.failed ? 'negative' : '';
     el('refresh-rt').disabled = !!rt.request;
     el('latest-rt').setAttribute('aria-pressed', String(rt.follow));
@@ -379,10 +445,11 @@
             delta > 0 ? 'positive' : delta < 0 ? 'negative' : '',
           );
           if (comparison) {
-            const rtPrice = rtAt(p.code, slots[current])?.price;
+            const obs = rtReading(rtAt(p.code, slots[current]));
+            const rtPrice = obs.value;
             const gap = spread(v, rtPrice);
             const fmt = (x) => Number.isFinite(x) ? currency.format(x) : '—';
-            button.append(label, html('span',fmt(v)), html('strong',fmt(rtPrice)),
+            button.append(label, html('span',fmt(v)), html('strong',fmt(rtPrice) + (obs.partial ? '*' : '')),
                           html('span', gap == null ? '—' : signed.format(gap), deltaClass(gap)));
           } else button.append(
             label,
@@ -437,12 +504,18 @@
     } else change.textContent = value == null ? 'No reported value' : '';
     document.querySelector('.price-line').hidden = compare;
     el('compare-prices').hidden = !compare;
+    const rtNow = compare ? series[1].obs[current] : null;
+    showIntervals(slots[current],rtNow);
     if (compare) {
       const gap = spread(value, other);
+      el('rt-value-label').textContent = rtNow.partial ? 'Real-time · '+rtNow.coverage : 'Real-time';
+      el('gap-value-label').textContent = rtNow.partial ? 'RT − DA · Partial' : 'RT − DA';
       el('profile-title').textContent = (point.value ? 'Settlement prices' : 'Median prices') + ' · ' + hourLabel(slots[current]) + ' · $/MWh';
       el('da-value').textContent = amount(value);
-      el('rt-value').textContent = amount(other);
-      el('gap-value').textContent = gap == null ? '—' : precise.format(gap);
+      el('rt-value').textContent = rtNow.partial ? currency.format(other) : amount(other);
+      el('rt-value').title = amount(other);
+      el('gap-value').textContent = gap == null ? '—' : (rtNow.partial ? signed : precise).format(gap);
+      el('gap-value').title = gap == null ? '' : precise.format(gap);
       el('gap-value').className = gap > 0 ? 'up' : gap < 0 ? 'down' : '';
     }
     el('profile-legend').replaceChildren(
@@ -485,7 +558,9 @@
       maximumFractionDigits: Math.max(0, Math.min(6, 1 - Math.floor(Math.log10(step)))),
       notation: Math.max(Math.abs(top), Math.abs(bottom)) >= 10000 ? 'compact' : 'standard',
     });
-    const L = Math.max(30, Math.max(tickFmt.format(top).length, tickFmt.format(bottom).length) * 7 + 12);
+    const widest = Math.max(...Array.from({length:Math.round((top-bottom)/step)+1},
+      (_,i) => tickFmt.format(bottom+i*step).length));
+    const L = Math.max(36, widest * 7 + 16);
     const T = 12,
       B = H - 32,
       R = W - 18,
@@ -556,38 +631,48 @@
         'stroke-dasharray': '4 4',
       }),
     );
-    series
-      .slice()
-      .reverse()
-      .forEach((line) => {
-        const main = line === series[0];
-        trace(
-          s,
-          line.values,
-          x,
-          y,
-          line.color,
-          main || compare ? 2.8 : 2,
-          main ? 'url(#price-fill)' : null,
-          B,
-          !main && isPrice && !compare,
-        );
-        const atHour = line.values[current];
-        if (atHour != null) {
-          const cy = y(atHour);
-          s.append(
-            svg('circle', { cx, cy, r: main ? 10 : 7, fill: line.color, opacity: 0.2 }),
-            svg('circle', {
-              cx,
-              cy,
-              r: main ? 4.7 : 3.4,
-              fill: line.color,
-              stroke: '#191719',
-              'stroke-width': 2,
-            }),
-          );
+    // Draw the RT stroke last so the day-ahead area never covers it.
+    // Each marker is an actual observation. Break the curve across gaps.
+    const drawOrder = compare ? series : series.slice().reverse();
+    for (const line of drawOrder) {
+      const main = line === series[0];
+      if (compare && !main) {
+        const rtLayer = svg('g', {'data-series-kind':'real-time'});
+        for (let i=0; i<line.values.length; i++) {
+          const v = line.values[i];
+          if (!Number.isFinite(v)) continue;
+          const prev = line.values[i-1];
+          const partial = line.obs[i].partial;
+          if (Number.isFinite(prev)) {
+            const dash = partial || line.obs[i-1].partial ? '4 3' : 'none';
+            rtLayer.append(svg('line', {x1:x(i-1), y1:y(prev), x2:x(i), y2:y(v),
+              stroke:line.color, 'stroke-width':3.2, 'stroke-linecap':'round',
+              'stroke-dasharray':dash, 'data-rt-segment':slots[i]}));
+          }
         }
-      });
+        for (let i=0; i<line.values.length; i++) {
+          const v = line.values[i];
+          if (!Number.isFinite(v)) continue;
+          const point = line.obs[i];
+          const marker = svg('circle', {cx:x(i), cy:y(v), r:i===current ? 5.2 : 3.2,
+            fill:point.partial ? '#23191b' : line.color,
+            stroke:point.partial ? line.color : '#321e22','stroke-width':point.partial ? 2.8 : 1.2,
+            'data-rt-slot':slots[i], 'data-partial':String(point.partial),'data-price':v});
+          marker.append(svg('title',{},hourLabel(slots[i]) + ' · RT ' + amount(v) + ' · ' + point.coverage));
+          rtLayer.append(marker);
+        }
+        s.append(rtLayer);
+        continue;
+      }
+      trace(s,line.values,x,y,line.color,main ? 2.8 : 2,main ? 'url(#price-fill)' : null,
+        B,!main && isPrice && !compare);
+      const atHour = line.values[current];
+      if (atHour != null) {
+        const cy = y(atHour);
+        s.append(svg('circle',{cx,cy,r:main ? 10 : 7,fill:line.color,opacity:0.2}),
+          svg('circle',{cx,cy,r:main ? 4.7 : 3.4,fill:line.color,stroke:'#191719','stroke-width':2}));
+      }
+    }
     const cross = svg('line', {
       y1: T,
       y2: B,
@@ -613,7 +698,7 @@
           const o = line.obs[i];
           const row = html(
             'div',
-            line.name +
+            line.name + (o.partial ? ' · partial '+o.coverage : '') +
               '  ·  ' +
               amount(o.value) +
               (isPrice ? '' : ' MWh') +
@@ -665,7 +750,10 @@
 
     }));
     if (pairedView) {
-      for (const row of records) row.values.push(row.real?.price, spread(row.values[0],row.real?.price));
+      for (const row of records) {
+        const obs = rtReading(row.real);
+        row.values.push(obs.value, spread(row.values[0],obs.value));
+      }
     }
     el('row-count').textContent = records.length + (detail ? ' hours' : '');
     if (sortKey >= 0)
@@ -718,14 +806,16 @@
               cell.textContent = i === 3 ? rtMissing(real,h) : '—';
               cell.className = 'unreported';
             } else {
-              cell.textContent = i === 3 ? price.format(value) : precise.format(value);
+              const reading = rtReading(real);
+              cell.textContent = (i === 3 ? price.format(value) : precise.format(value)) + (reading.partial ? '*' : '');
               cell.className = i === 3 ? 'rt-price' : 'rt-gap ' + deltaClass(value);
             }
             if (i === 3 && real) {
               cell.title = 'Quarter-hour prices ($/MWh) · ' + real.quarters.map((v,j) =>
                 ['00','15','30','45'][j] + ' / ' + (v == null ? '—' : price.format(v))).join('   ');
             }
-            exportRow.push(value ?? '');
+            // The original CSV settlement columns stay empty until all four intervals arrive.
+            exportRow.push(rtReading(real).partial ? '' : value ?? '');
             return;
           }
           const source = day[products[i][0]],
@@ -755,7 +845,7 @@
         if (pairedView) {
           const quarters = real?.quarters || [null,null,null,null];
           exportRow.push(Number.isFinite(real?.price) ? 'Complete' : rtMissing(real,h),
-                         ...quarters.map((v) => v ?? ''));
+                         ...quarters.map((v) => v ?? ''), rtReading(real).partial ? rtReading(real).value : '');
         }
         displayed.push(exportRow);
         return row;
@@ -773,21 +863,21 @@
     const today = chicagoDay.format(new Date());
     const initial = pairedView && rt.follow ? dates.find((day) => day <= today &&
       (!window.ERCOT_SNAPSHOT || !window.ERCOT_RT_DAYS || Object.values(window.ERCOT_RT_DAYS[day]?.points || {}).some((hours) =>
-        Object.values(hours).some((x) => Number.isFinite(x.price))))) || dates[0] : dates[0];
+        Object.values(hours).some((x) => rtReading(x).count)))) || dates[0] : dates[0];
     date.value = followLatest || !dates.includes(previous) ? initial : previous;
     if (pairedView) fetchRT(date.value);
     el('auction-prev').disabled = date.selectedIndex === dates.length - 1;
     el('auction-next').disabled = date.selectedIndex === 0;
     const day = data.days[date.value] || {},
       slots = [...new Set(Object.values(day).flatMap((r) => r.hours))].sort();
-    const keep = (pairedView && rt.follow && lastRT(slots)) || hour.value || '18';
+    const selected = points.filter((p) =>
+      point.value ? p.code === point.value : group === 'all' || p.kind === group,
+    );
+    const keep = (pairedView && rt.follow && lastRT(slots, selected)) || hour.value || '18';
     hour.replaceChildren(...slots.map((h) => new Option(hourLabel(h), h)));
     if (slots.includes(keep)) hour.value = keep;
     else if (slots.includes(keep.slice(0, 2))) hour.value = keep.slice(0, 2);
     if (!slots.length) return;
-    const selected = points.filter((p) =>
-      point.value ? p.code === point.value : group === 'all' || p.kind === group,
-    );
     point.options[0].textContent = {
       all: 'All 19 locations',
       hub: 'All hubs',
@@ -922,7 +1012,7 @@
     ];
     if (pairedView) {
       fields.splice(4,1,'da_usd_mwh','rt_usd_mwh','rt_minus_da_usd_mwh');
-      fields.push('rt_status','rt_minute_00','rt_minute_15','rt_minute_30','rt_minute_45');
+      fields.push('rt_status','rt_minute_00','rt_minute_15','rt_minute_30','rt_minute_45','rt_partial_mean_usd_mwh');
     }
     const csv = [fields, ...displayed]
       .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
@@ -952,15 +1042,19 @@
       followLatest = true;
       render();
     };
-    el('refresh-rt').hidden = !!window.ERCOT_SNAPSHOT;
-    el('refresh-rt').onclick = () => { load(); fetchRT(date.value,true); };
-    if (!window.ERCOT_SNAPSHOT) {
+    const connected = !window.ERCOT_SNAPSHOT || Boolean(window.ERCOT_RT_BASE);
+    el('refresh-rt').hidden = !connected;
+    el('refresh-rt').onclick = () => {
+      if (!window.ERCOT_SNAPSHOT) load();
+      if (connected) fetchRT(date.value,true);
+    };
+    if (connected) {
       const update = () => {
-        if (document.hidden || !date.value) return;
+        if (document.hidden || !date.value || el('auction-view').hidden) return;
         if (rt.follow && date.value !== chicagoDay.format(new Date())) render();
         fetchRT(date.value,true);
       };
-      window.setInterval(update, 60000);
+      window.setInterval(update, window.ERCOT_SNAPSHOT ? 300000 : 60000);
       document.addEventListener('visibilitychange',update);
     }
   }

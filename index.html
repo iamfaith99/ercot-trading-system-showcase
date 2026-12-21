@@ -110,7 +110,7 @@
     <div class="market-grid">
       <section class="profile dark-panel" aria-labelledby="model-profile-title">
         <div class="profile-top">
-          <div><h2 id="model-profile-title">Hourly expected vs. actual P&amp;L</h2></div>
+          <div><h2 id="model-profile-title">Hourly expected vs actual P&amp;L</h2></div>
           <div class="rt-nav">
             <div class="segmented" id="model-day-jump" role="group" aria-label="Operating day">
               <button type="button" id="model-today-btn" aria-pressed="true">Today</button>
@@ -124,9 +124,9 @@
         </div>
         <div id="model-compare-prices" class="model-compare-prices">
           <div><span id="model-kpi-1-label">Expected P&amp;L</span><strong id="model-kpi-1-value">—</strong></div>
-          <div><span id="model-kpi-2-label">Actual P&amp;L</span><strong id="model-kpi-2-value">—</strong></div>
+          <div><span id="model-kpi-2-label">Actual P&amp;L · Paper</span><strong id="model-kpi-2-value">—</strong></div>
           <div><span id="model-kpi-3-label">Cleared · MW</span><strong id="model-kpi-3-value">—</strong></div>
-          <div><span id="model-kpi-4-label">§4.4.10 DAM Credit</span><strong id="model-kpi-4-value">—</strong></div>
+          <div><span id="model-kpi-4-label">Modeled DAM credit</span><strong id="model-kpi-4-value">—</strong></div>
         </div>
         <div id="model-fc-chart"></div>
         <div class="profile-bottom"><div id="model-fc-legend"></div><span id="model-chart-axis-label">Delivery hour · CT</span></div>
@@ -134,7 +134,7 @@
       </section>
       <section class="panel hubs comparing model-hubs" aria-labelledby="model-hubs-title">
         <div class="hub-title"><h2 id="model-hubs-title">Sleeve breakdown</h2><span id="model-hub-hour"></span></div>
-        <div class="hub-row model-hub-labels"><span>Sleeve / Scope</span><span>Cleared · MW</span><span>Expected</span><span>Actual</span></div>
+        <div class="hub-row model-hub-labels"><span>Sleeve / Scope</span><span>Cleared · MW</span><span>Expected</span><span>Paper</span></div>
         <div id="model-list"></div>
         <div class="model-hub-foot" id="model-hub-foot"></div>
       </section>
@@ -181,8 +181,8 @@
     <p>The book combines Energy Offers, Energy Bids and Ancillary Service Offers. December 9–17, 2026 is a historical replay. December 18–19 are inactive. Daily paper tracking began December 20. The separate monitoring review treats that first day as a warmup and counts observations from December 21.</p>
     <p>The study freezes orders before 9:30 a.m. Central. ERCOT’s normal day-ahead submission deadline is 10 a.m. Central. Expected profit comes from the model. Partial real-time prices can still change the marked result.</p>
     <h3>How paper results are calculated</h3>
-    <p>For cleared Energy Offers and reserve offers, the model multiplies the day-ahead price minus the real-time price by the awarded quantity. For Energy Bids it reverses the spread and deducts a modeled $0.15/MWh cost. No additional per-unit fee is applied to offers. Actual charges and awards may differ.</p>
-    <p>The simulation assumes a full fill when a price meets the limit. Historical awards provide limited evidence at some sizes, especially for low-priced Regulation Down. Volume limits are research assumptions.</p>
+    <p>For cleared Energy Offers and reserve offers, the model multiplies the day-ahead price minus the real-time price by the awarded quantity. For Energy Bids it reverses the spread and deducts a modeled $0.15/MWh cost. No additional per-unit fee is applied to offers. The paper result excludes funding, market impact and participant charges. Actual awards and costs may differ.</p>
+    <p>Colored columns show the original forecast by product. A white horizontal bar shows actual paper P&amp;L for the hour using only positions with published real-time prices. A bar at zero means the observed result is zero. The white bar appears when the first result is available. The simulation assumes a full fill when a price meets the limit. Historical awards provide limited evidence at some sizes, especially for low-priced Regulation Down. Volume limits are research assumptions.</p>
     <h3>What the capital figures mean</h3>
     <p>The simulation assumes $500,000 in capital, including a $200,000 independent amount and $300,000 in working capital. A pending order reduces estimated headroom once. The exposure estimate uses a trade-only scenario and the public settlement schedule. Calendar dates do not establish actual cash transfers.</p>
     <p>Participant statements, account adjustments and available credit remain unverified. All positions and returns are hypothetical.</p>
@@ -223,10 +223,11 @@
       </div>
       <div id="compare-prices" hidden>
         <div><span>Day-ahead</span><strong id="da-value"></strong></div>
-        <div><span>Real-time</span><strong id="rt-value"></strong></div>
-        <div><span>RT − DA</span><strong id="gap-value"></strong></div>
+        <div><span id="rt-value-label">Real-time</span><strong id="rt-value"></strong></div>
+        <div><span id="gap-value-label">RT − DA</span><strong id="gap-value"></strong></div>
       </div>
       <div id="profile-chart"></div>
+      <div id="rt-intervals" hidden aria-label="Reported real-time prices by quarter-hour in Central time"></div>
       <div class="profile-bottom"><div id="profile-legend"></div><span>Delivery hour · CT</span></div>
       <div id="profile-tip" hidden></div>
     </section>
@@ -256,7 +257,7 @@
       <th scope="col"><button data-sort="2">Bought <span>MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
       <th scope="col"><button data-sort="3">Sold <span>MWh</span><svg aria-hidden="true" class="icon"><use href="#ic-sort"/></svg></button></th>
     </tr></thead><tbody id="auction-rows"></tbody></table></div>
-    <p class="auction-note rt-col" hidden>RT averages four quarter-hour settlement prices. RT − DA is positive when real-time exceeds day-ahead. Select a location for the full day. Hover over an RT cell to see its intervals.</p>
+    <p class="auction-note rt-col" hidden>An asterisk marks a partial RT average. A complete hour includes four 15-minute prices. RT − DA is positive when real-time exceeds day-ahead. Select a location for the full day. Hover over an RT cell to see its intervals.</p>
     <p class="auction-note">“No row” means ERCOT omitted that location-hour. “No stored row” marks a missing warehouse observation. A reported zero appears as 0.</p>
   </section>
   <footer class="source-foot"><span>ERCOT day-ahead market · Public auction results</span><span>All times Central</span></footer>
@@ -265,8 +266,8 @@
   <div class="dialog-head"><h2 id="source-heading">Auction sources</h2><button type="button" id="source-close" aria-label="Close sources">×</button></div>
   <div class="dialog-body"><p id="auction-source-date"></p><ul id="auction-sources"></ul>
     <div class="rt-col" hidden><h3>Real-time settlement prices</h3>
-    <p><a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP6-905-CD" rel="noreferrer" target="_blank">NP6-905-CD</a> comes from the local public warehouse. Each price uses four distinct quarters from the same location and Central delivery hour. The latest verified posting wins. The chart leaves a gap if a quarter is missing, has no verified posting time, or has conflicting prices at the same posting time.</p>
-    <p>For groups, DA vs RT compares medians on the same locations when both prices are available. The spread above the chart is the difference between those two medians. When no pair is complete, only the available DA median appears. Each table row shows the individual spread.</p></div>
+    <p><a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP6-905-CD" rel="noreferrer" target="_blank">NP6-905-CD</a> reports public prices at 15-minute intervals. The chart shows the latest verified posting at each location. A partial hour uses the intervals received so far. An asterisk identifies that average in the table. Only four verified intervals complete an hour. Conflicting prices at the same posting time leave a gap.</p>
+    <p>For groups, the two lines use medians over the same locations when both prices are available. The spread is the difference between those medians. Each 15-minute figure is the median for that interval. The CSV keeps partial averages separate from completed hourly values.</p>
     <h3>Reading the chart</h3><p>The price line shows the median of reported settlement prices for the selected locations at each hour. A single location shows its own price. The comparison uses the preceding calendar day and matching hour, including repeated hours.</p>
     <p>The volume view sums reported purchases and sales separately within the selected locations. These values describe the tracked points only. A missing row contributes no observation. Select a point to inspect its individual hours.</p>
     <p>Hub sparklines show each hub’s prices on its own scale. Price changes are in dollars per MWh from the previous delivery interval. The first interval has no same-day comparison.</p>
