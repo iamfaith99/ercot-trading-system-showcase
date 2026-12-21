@@ -3650,3 +3650,29 @@ button, .input-icon, .date-box, .model-watch-card {
   .model-auction-table { min-width: 780px; }
   #model-view .ledger-actions { gap: 8px; }
 }
+
+/* Keep the paper book readable when four full-width columns no longer fit. */
+.public-showcase #model-view .profile-top .rt-nav { flex-wrap: wrap; }
+@media (min-width: 1171px) and (max-width: 1340px) {
+  .public-site .mast-wrap, .public-site .view-nav { gap: 16px; }
+  .public-site .mast-tools .appearance span { display: none; }
+}
+@media (min-width: 481px) and (max-width: 1340px) {
+  .public-showcase .hubs.comparing.model-hubs .hub-row {
+    grid-template-columns: minmax(104px,1.4fr) minmax(61px,0.75fr) repeat(2,minmax(70px,0.85fr));
+  }
+  .public-showcase .model-hubs .model-hub-labels { white-space: normal; }
+}
+@media (max-width: 480px) {
+  .public-showcase .hubs.comparing.model-hubs .hub-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 8px;
+    padding-block: 7px;
+  }
+  .public-showcase .model-hub-labels > span:first-child { display: none; }
+  .public-showcase #model-list { grid-template-rows: auto; }
+  .public-showcase #model-list .model-row-name { grid-column: 1 / -1; }
+  .public-showcase .model-hub-cell { min-width: 0; overflow-wrap: anywhere; }
+  .public-showcase .model-hubs .model-hub-labels { white-space: normal; }
+  .public-showcase .model-hubs .hub-title { flex-wrap: wrap; }
+}

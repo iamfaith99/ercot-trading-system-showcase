@@ -109,40 +109,33 @@
   });
 
   function effectiveTodayCt() {
-    if (typeof summary.today_ct === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(summary.today_ct)) {
-      return summary.today_ct;
-    }
-    return chicagoDayFmt.format(new Date());
+    // An exported snapshot can still be cached after midnight in Texas.
+    const parts = Object.fromEntries(chicagoDayFmt.formatToParts(new Date()).map(p => [p.type, p.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
   }
 
-  function pickCurrentOperatingDay() {
-    const today = effectiveTodayCt();
-    const exact = series.find((x) => x.available && x.day === today);
-    if (exact) return exact.day;
-    for (let i = series.length - 1; i >= 0; i--) {
-      if (series[i].available && series[i].day <= today && series[i].regime === 'prospective_live') {
-        return series[i].day;
-      }
-    }
-    for (let i = series.length - 1; i >= 0; i--) {
-      if (series[i].available && series[i].day <= today) return series[i].day;
-    }
-    for (let i = series.length - 1; i >= 0; i--) {
-      if (series[i].available) return series[i].day;
-    }
-    return series.length ? series[series.length - 1].day : null;
+  function hasBook(item) {
+    const pack = daysMap[item.day];
+    return Boolean(item.available && pack?.available && pack.book && pack.stage !== 'NOT_STARTED');
   }
 
-  function pickNextDayDam() {
-    const today = effectiveTodayCt();
-    for (let i = series.length - 1; i >= 0; i--) {
-      if (series[i].available && series[i].day > today) return series[i].day;
-    }
-    return null;
+  function pickCurrentOperatingDay(today = effectiveTodayCt()) {
+    return series.find(x => x.day === today && hasBook(x))?.day || null;
+  }
+
+  function pickNextDayDam(today = effectiveTodayCt()) {
+    const next = parseIso(today);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const tomorrow = next.toISOString().slice(0, 10);
+    return series.find(x => x.day === tomorrow && x.regime === 'prospective_live' &&
+      hasBook(x) && daysMap[x.day].regime === 'prospective_live')?.day || null;
   }
 
   function pickDefaultDay() {
-    return pickCurrentOperatingDay();
+    const today = effectiveTodayCt();
+    const past = series.filter(x => x.day <= today && hasBook(x));
+    return past.reduce((last, x) => x.day > last ? x.day : last, '') ||
+      series.find(x => x.day === today)?.day || pickNextDayDam(today) || series.at(-1)?.day || null;
   }
 
   function currentDayPack() {
@@ -217,8 +210,10 @@
 
     const todayBtn = $('model-today-btn');
     const nextDamBtn = $('model-next-dam-btn');
-    const todayDay = pickCurrentOperatingDay();
-    const nextDamDay = pickNextDayDam();
+    const today = effectiveTodayCt();
+    const todayDay = pickCurrentOperatingDay(today);
+    const nextDamDay = pickNextDayDam(today);
+    $('model-day-jump').hidden = !todayDay && !nextDamDay;
     if (todayBtn) {
       todayBtn.hidden = !todayDay;
       todayBtn.setAttribute('aria-pressed', String(Boolean(todayDay) && state.day === todayDay));
@@ -247,7 +242,8 @@
     else if (reg === 'out_of_sample_replay') stText = `Out-of-Sample Replay (Offline) · ${stDetail}`;
     else stText = 'Not active on this date · Prospective shadow started Dec 20';
 
-    statusEl.textContent = stText;
+    statusEl.textContent = !pickCurrentOperatingDay() && state.day < effectiveTodayCt()
+      ? `Today unavailable · ${fmtDayShort(state.day)} · ${stText}` : stText;
     statusEl.className = stage === 'SETTLED' ? 'ready' : '';
 
     const expStr = BUNDLE.exported_utc ? `Updated ${ctClock.format(new Date(BUNDLE.exported_utc))} CT` : '';
@@ -1366,4 +1362,20 @@
   populateSelectors();
   state.day = pickDefaultDay();
   if (state.day) renderAll();
+
+  // Follow midnight only for viewers on the current day. Preserve historical selections.
+  let lastDay = effectiveTodayCt();
+  function refreshCalendar() {
+    const today = effectiveTodayCt();
+    if (!state.day || lastDay === today) return;
+    if (state.day === lastDay) {
+      state.day = pickDefaultDay();
+      state.hour = null;
+    }
+    lastDay = today;
+    renderAll();
+  }
+  window.addEventListener('pageshow', refreshCalendar);
+  document.addEventListener('visibilitychange', refreshCalendar);
+  window.setInterval(refreshCalendar, 30000);
 })();
