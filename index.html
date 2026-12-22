@@ -343,68 +343,90 @@
       </section>
     </div>
   </div>
-  <section class="panel rd-telemetry-panel cftc-panel" id="cftc-cot-panel" hidden aria-labelledby="cftc-cot-title">
-    <div class="ledger-head">
-      <div class="ledger-title">
-        <div class="rd-title-row">
-          <h2 id="cftc-cot-title">CFTC Electricity Futures Positioning (ICE &amp; Nodal)</h2>
-          <span class="book-tag live">~3-DAY LAG · OFFICIAL CFTC DATA</span>
+  <section class="cftc-section" id="cftc-cot-panel" hidden aria-labelledby="cftc-cot-title">
+    <div class="cftc-topline">
+      <div>
+        <div class="product-label" id="cftc-cot-kicker">CFTC Disaggregated Futures · ~3-day lag</div>
+        <h2 class="cftc-heading" id="cftc-cot-title">ERCOT Electricity Futures</h2>
+        <p class="intro" id="cftc-cot-subtitle">Weekly ICE &amp; Nodal reportable positioning · Published Fridays at 2:30 PM CT</p>
+      </div>
+      <div class="cftc-toolbar">
+        <div class="picker cftc-picker">
+          <label for="cftc-cot-contract">Contract</label>
+          <div class="input-icon">
+            <svg aria-hidden="true" class="icon"><use href="#ic-hub"/></svg>
+            <select id="cftc-cot-contract" aria-label="Select CFTC ERCOT futures contract"></select>
+            <svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg>
+          </div>
         </div>
-        <span id="cftc-cot-subtitle">Official CFTC Disaggregated Commitments of Traders (72hh-3qpy / kh3c-gbw2) · Weekly Tuesday close published Friday 14:30 CT · Public institutional positioning reference</span>
-      </div>
-      <div class="cftc-cot-head-actions">
-        <span id="cftc-cot-status" class="book-tag live">LOADING</span>
-      </div>
-    </div>
-    <div class="submit-bar rd-meta-strip" id="cftc-cot-meta"></div>
-    <div class="cftc-cot-controls">
-      <label class="cftc-select-wrap">
-        <span>ERCOT Futures Contract</span>
-        <select id="cftc-cot-contract" aria-label="Select CFTC ERCOT futures contract"></select>
-      </label>
-      <div class="segmented" id="cftc-cot-dataset" role="group" aria-label="CFTC dataset type">
-        <button type="button" data-ds="futures_only" aria-pressed="true">Futures Only</button>
-        <button type="button" data-ds="combined" aria-pressed="false">Futures + Options</button>
-      </div>
-      <div class="segmented" id="cftc-cot-span" role="group" aria-label="CFTC history window">
-        <button type="button" data-cspan="52" aria-pressed="false">1Y</button>
-        <button type="button" data-cspan="156" aria-pressed="true">3Y</button>
-        <button type="button" data-cspan="0" aria-pressed="false">All</button>
+        <div class="segmented" id="cftc-cot-dataset" role="group" aria-label="CFTC dataset type">
+          <button type="button" data-ds="futures_only" aria-pressed="true">Futures</button>
+          <button type="button" data-ds="combined" aria-pressed="false">Fut + Opt</button>
+        </div>
+        <div class="segmented" id="cftc-cot-span" role="group" aria-label="CFTC history window">
+          <button type="button" data-cspan="52" aria-pressed="false">1Y</button>
+          <button type="button" data-cspan="156" aria-pressed="true">3Y</button>
+          <button type="button" data-cspan="0" aria-pressed="false">All</button>
+        </div>
       </div>
     </div>
-    <div class="cftc-kpi-grid" id="cftc-cot-kpis"></div>
-    <div class="cftc-chart-wrap">
-      <div class="cftc-chart-legend">
-        <span><i class="swatch" style="background:#5ad2ff"></i>Managed Money (% OI)</span>
-        <span><i class="swatch" style="background:#f6c876"></i>Producer / Merchant (% OI)</span>
-        <span><i class="swatch" style="background:#c084fc"></i>Swap Dealers (% OI)</span>
-        <span id="cftc-chart-range" class="cftc-range-label"></span>
+    <div class="panel cftc-hero">
+      <div class="cftc-hero-top">
+        <div>
+          <div class="point-id" id="cftc-selected-code"></div>
+          <h3 class="cftc-hero-name" id="cftc-selected-name">—</h3>
+        </div>
+        <div class="cftc-hero-stats" id="cftc-cot-meta"></div>
       </div>
-      <div class="cftc-chart-box" id="cftc-cot-chart"></div>
-      <div class="chart-tip" id="cftc-cot-tip" hidden></div>
+      <div class="cftc-metrics" id="cftc-cot-kpis"></div>
+      <div class="cftc-chart-section">
+        <div class="cftc-chart-head">
+          <div class="cftc-chart-legend">
+            <span><i class="swatch cftc-sw-mm"></i>Managed Money</span>
+            <span><i class="swatch cftc-sw-pm"></i>Producer / Merchant</span>
+            <span><i class="swatch cftc-sw-swap"></i>Swap Dealers</span>
+          </div>
+          <span id="cftc-chart-range" class="cftc-range-label"></span>
+        </div>
+        <div class="cftc-chart-stage">
+          <div class="cftc-chart-box" id="cftc-cot-chart"></div>
+          <div class="cftc-float-tip" id="cftc-cot-tip" hidden></div>
+        </div>
+      </div>
     </div>
-    <div class="rd-subtable-title">All Active ERCOT Futures Contracts (Click Any Row to Inspect)</div>
-    <div class="table-wrap rd-choices-scroll">
-      <table class="auction-table model-auction-table">
-        <thead>
-          <tr>
-            <th class="left-align">Contract</th>
-            <th class="left-align">Hub</th>
-            <th class="left-align">Exch</th>
-            <th>Open Int.</th>
-            <th>Traders</th>
-            <th>Prod/Merch %</th>
-            <th>Swap %</th>
-            <th>Managed Money %</th>
-            <th>MM 1w Δ</th>
-            <th>MM 52w Pct</th>
-            <th>Top-4 Conc (L/S)</th>
-          </tr>
-        </thead>
-        <tbody id="cftc-cot-table-rows"></tbody>
-      </table>
+    <div class="panel cftc-table-panel">
+      <div class="panel-head cftc-table-head">
+        <div>
+          <h3>Active ERCOT contracts</h3>
+          <p id="cftc-table-count">Select any contract to inspect its multi-year positioning curve.</p>
+        </div>
+        <div class="segmented" id="cftc-cot-hubs" role="group" aria-label="Filter ERCOT contracts by hub">
+          <button type="button" data-chub="all" aria-pressed="true">All</button>
+          <button type="button" data-chub="HB_NORTH" aria-pressed="false">North</button>
+          <button type="button" data-chub="HB_HOUSTON" aria-pressed="false">Houston</button>
+          <button type="button" data-chub="HB_WEST" aria-pressed="false">West</button>
+          <button type="button" data-chub="HB_SOUTH" aria-pressed="false">South</button>
+        </div>
+      </div>
+      <div class="table-wrap cftc-table-scroll">
+        <table class="cftc-table">
+          <thead>
+            <tr>
+              <th>Contract</th>
+              <th>Open Interest</th>
+              <th>Managed Money</th>
+              <th>1w Δ</th>
+              <th>Producer / Merch</th>
+              <th>Swap Dealers</th>
+              <th>52w Pct</th>
+              <th>Top-4 Conc (L/S)</th>
+            </tr>
+          </thead>
+          <tbody id="cftc-cot-table-rows"></tbody>
+        </table>
+      </div>
+      <p class="auction-note cftc-footnote" id="cftc-cot-note">Source: <a href="https://www.cftc.gov/dea/futures/electricity_sf.htm" target="_blank" rel="noopener noreferrer">U.S. CFTC Disaggregated Commitments of Traders — Electricity</a>. Monthly contracts aggregate all active forward delivery months.</p>
     </div>
-    <p class="auction-note" id="cftc-cot-note">Source: <a href="https://www.cftc.gov/dea/futures/electricity_sf.htm" target="_blank" rel="noopener noreferrer">CFTC Disaggregated COT — Electricity</a> (official Socrata APIs 72hh-3qpy &amp; kh3c-gbw2). Monthly contracts aggregate all active delivery maturities across forward curves.</p>
   </section>
   <footer class="source-foot">Source <a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP3-966-ER" target="_blank" rel="noopener noreferrer">ERCOT 60-Day DAM Disclosure Reports</a><span>Retrospective classification · Public award data</span></footer>
 </main>
