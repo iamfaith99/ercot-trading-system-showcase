@@ -3584,7 +3584,7 @@ button, .input-icon, .date-box, .model-watch-card {
   border-top: 1.5px solid var(--line);
   background: var(--subtle);
 }
-/* ── CFTC Electricity Futures & Bouchouev Sentiment Index (Public + Private UI) ── */
+/* ── CFTC Electricity Futures & Speculative Sentiment Index (Public + Private UI) ── */
 .cftc-section {
   --cftc-nc: var(--hub-orange);
   --cftc-swap: var(--hub-blue);

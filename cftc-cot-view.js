@@ -1,4 +1,4 @@
-/* CFTC Electricity Disaggregated COT & Bouchouev Ch. 6 Speculative Sentiment Index.
+/* CFTC Electricity Disaggregated COT & 3-Year Speculative Sentiment Index.
    Matches the institutional ERCOT Trading System palette in both Dark and Light themes.
    Runs cleanly on both the private desk (:8877 via data-api-url) and the public static site
    (via bundled window.ERCOT_CFTC_COT_DATA, with internal research controls omitted). */
@@ -104,7 +104,7 @@
             ? 'Physical utilities and merchant power desks hedging near-term weather, gas-price, and forced-outage risk on prompt ERCOT delivery days.'
             : 'ERCOT thermal generators, utilities, and retail electric providers hedging forward physical generation and customer load across calendar strips.';
     return {
-      nc: 'Aggregated speculative footprint (Managed Money + Other Reportables); core Bouchouev Ch. 6 driver for the 3-Year Sentiment Index & Follow-the-Flow vs. Crowded Fade regime.',
+      nc: 'Aggregated speculative footprint (Managed Money + Other Reportables); core driver of the 3-Year Sentiment Index and crowding regime.',
       mm: 'Trend-following CTAs, commodity macro funds, and power hedge funds; primary accelerator of mid-cycle momentum and crowded-positioning unwinds.',
       other: 'Proprietary trading desks, family offices, and non-registered funds; frequently repositions ahead of Managed Money inflections on ERCOT power strips.',
       swap: swapRole,
