@@ -259,7 +259,7 @@
       if (window.ERCOT_RT_DAYS) {
         packet = await Promise.resolve(window.ERCOT_RT_DAYS[d] || { day: d, points: {} });
       } else if (window.ERCOT_RT_BASE) {
-        const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json', {cache:'no-cache',signal:request.signal});
+        const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json?t=' + Date.now(), {cache:'no-store',signal:request.signal});
         if (res.status === 404) {
           if (rt.packet?.day === d && Object.keys(rt.packet.points).length) throw new Error('Missing previously loaded prices');
           packet = { day: d, points: {} };

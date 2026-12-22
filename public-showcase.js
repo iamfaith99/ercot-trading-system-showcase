@@ -1456,13 +1456,13 @@
   }
   async function updateBook() {
     if (!window.ERCOT_PUBLIC_SITE || !/^https?:$/.test(location.protocol) || view.hidden ||
-        document.hidden || fetchingBook || Date.now()-lastBookPoll < 120000 || document.querySelector('dialog[open]')) return;
+        document.hidden || fetchingBook || Date.now()-lastBookPoll < 60000 || document.querySelector('dialog[open]')) return;
     lastBookPoll = Date.now();
     fetchingBook = true;
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), 18000);
     try {
-      const response = await fetch('./model-data.js', {cache:'no-cache',signal:abort.signal});
+      const response = await fetch('./model-data.js?t=' + Date.now(), {cache:'no-store',signal:abort.signal});
       if (!response.ok) throw new Error('Export unavailable');
       const raw = (await response.text()).trim();
       const prefix = 'window.ERCOT_MODEL_PUBLIC_SHOWCASE=';
