@@ -276,7 +276,7 @@
     <p id="source-clock"></p>
   </div>
 </dialog>
-<main class="shell" id="workspace">
+<main class="shell" id="workspace" hidden>
   <div class="topline">
     <div><div class="product-label">Day-ahead market</div><h1>Participant positioning</h1><p class="intro" hidden><span id="period"></span></p><p class="intro" id="freshness"></p></div>
     <div class="date-control"><label for="day-picker">Operating date <span>Central</span></label><div class="date-box">
@@ -523,13 +523,13 @@
 <noscript><p>ERCOT Trading System uses JavaScript to render public ERCOT market and simulation data.</p></noscript>
 <script>window.ERCOT_PUBLIC_SITE=true;window.ERCOT_SNAPSHOT=true;window.ERCOT_RT_BASE="./rt/";</script>
 <script src="model-data.js"></script>
-<script src="hourly-market.js"></script>
-<script src="hourly-history.js"></script>
-<script src="participant-data.js"></script>
-<script src="cftc-cot-data.js"></script>
-<script src="app.js"></script>
-<script src="auction-view.js"></script>
-<script src="cftc-cot-view.js"></script>
 <script src="public-showcase.js"></script>
+<script defer src="hourly-market.js"></script>
+<script defer src="hourly-history.js"></script>
+<script defer src="participant-data.js"></script>
+<script defer src="cftc-cot-data.js"></script>
+<script defer src="app.js"></script>
+<script defer src="auction-view.js"></script>
+<script defer src="cftc-cot-view.js"></script>
 </body>
 </html>

@@ -27,8 +27,22 @@
   let data,
     live,
     history = {},
+    historyRequested = false,
     followLatest = true,
     loading = false;
+  function ensureHistory() {
+    if (historyRequested || window.ERCOT_SNAPSHOT) return;
+    historyRequested = true;
+    const archive = document.createElement('script');
+    archive.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-history.js';
+    archive.onload = () => {
+      archive.remove();
+      history = window.ERCOT_AUCTION_HISTORY || {};
+      combine();
+    };
+    archive.onerror = () => archive.remove();
+    document.head.append(archive);
+  }
   function show(view) {
     const auction = view === 'auction';
     const positioning = view === 'positioning';
@@ -61,9 +75,12 @@
       else btn.removeAttribute('aria-current');
     }
     if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
-    if (auction && chartState) {
-      window.requestAnimationFrame(drawProfile);
-      if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value,true);
+    if (auction) {
+      ensureHistory();
+      if (chartState) {
+        window.requestAnimationFrame(drawProfile);
+        if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value,true);
+      }
     }
   }
   function navigate() {
@@ -1070,15 +1087,7 @@
   }
   render();
   load();
-  const archive = document.createElement('script');
-  archive.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-history.js';
-  archive.onload = () => {
-    archive.remove();
-    history = window.ERCOT_AUCTION_HISTORY || {};
-    combine();
-  };
-  archive.onerror = () => archive.remove();
-  document.head.append(archive);
+  if (!el('auction-view').hidden) ensureHistory();
   function scheduleLocalRead() {
     const next = marketSchedule(new Date()).next;
     window.setTimeout(
