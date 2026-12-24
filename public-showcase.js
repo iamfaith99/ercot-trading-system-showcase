@@ -1445,7 +1445,7 @@
   // Only the hosted site can request a release. Keep the portable file offline.
   // Read the JSON body of our own export as data. Never run downloaded statements.
   let fetchingBook = false;
-  let lastBookPoll = Date.now();
+  let lastBookPoll = 0;
   function assignBundle(packet) {
     BUNDLE = packet;
     summary = packet.summary;
@@ -1515,4 +1515,5 @@
   window.addEventListener('pageshow', refreshCalendar);
   document.addEventListener('visibilitychange', refreshCalendar);
   window.setInterval(refreshCalendar, 30000);
+  if (window.ERCOT_PUBLIC_SITE) updateBook();
 })();
