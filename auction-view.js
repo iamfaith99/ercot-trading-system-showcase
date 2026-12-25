@@ -2,7 +2,8 @@
 (() => {
   'use strict';
   const el = (id) => document.getElementById(id);
-  const points = window.DATA?.points || [];
+  const points = [...(window.DATA?.points || [])];
+  const extraNodes = { metaLoaded: false, byDay: {}, pending: new Set() };
   const products = [
     ['NP4-190-CD', 'Prices'],
     ['NP4-192-CD', 'Energy bought'],
@@ -105,7 +106,54 @@
     };
   }
   window.addEventListener('hashchange', navigate);
-  point.replaceChildren(new Option('All 19 locations', ''), ...points.map((p) => new Option(p.name, p.code)));
+  function rebuildPointSelect() {
+    const prev = point.value;
+    point.replaceChildren(new Option(`All ${points.length} locations`, ''), ...points.map((p) => new Option(p.name, p.code)));
+    if (prev && points.some((p) => p.code === prev)) point.value = prev;
+  }
+  rebuildPointSelect();
+  async function loadExtraMeta() {
+    if (!window.ERCOT_DESK || extraNodes.metaLoaded) return;
+    extraNodes.metaLoaded = true;
+    try {
+      const res = await fetch('/api/auction/extra-meta', { cache: 'no-store' });
+      if (!res.ok) return;
+      const meta = await res.json();
+      const have = new Set(points.map((p) => p.code));
+      let added = 0;
+      for (const p of meta.points || []) {
+        if (p && p.code && !have.has(p.code)) {
+          points.push(p);
+          have.add(p.code);
+          added++;
+        }
+      }
+      if (added) {
+        rebuildPointSelect();
+        render();
+      }
+    } catch {
+      // Keep canonical 19 locations if extra metadata is temporarily unavailable.
+    }
+  }
+  async function fetchExtraNodes(d) {
+    if (!window.ERCOT_DESK || !d || extraNodes.byDay[d] || extraNodes.pending.has(d)) return;
+    extraNodes.pending.add(d);
+    try {
+      const res = await fetch('/api/auction/extra-nodes?day=' + encodeURIComponent(d), { cache: 'no-store' });
+      if (!res.ok) return;
+      const packet = await res.json();
+      for (const [od, prods] of Object.entries(packet.days || {})) {
+        extraNodes.byDay[od] = prods;
+      }
+      if (!extraNodes.byDay[d]) extraNodes.byDay[d] = {};
+      combine();
+    } catch {
+      // Non-fatal: canonical 19 locations continue displaying cleanly.
+    } finally {
+      extraNodes.pending.delete(d);
+    }
+  }
   // Format ERCOT Hour-Ending slot ("01".."24", or DST fall-back "02R") into clock range + HE badge.
   function parseSlot(h) {
     const s = String(h || '');
@@ -153,9 +201,28 @@
     };
   }
   // A native ZIP edition supersedes the warehouse extract for the same product and day.
+  // On Private Desk, merge the 7 newly admitted Resource Nodes (26 admitted nodes total).
   function combine() {
-    const merged = { ...history };
-    for (const [d, files] of Object.entries(live?.days || {})) merged[d] = { ...history[d], ...files };
+    const merged = {};
+    const allDays = new Set([...Object.keys(history || {}), ...Object.keys(live?.days || {})]);
+    for (const d of allDays) {
+      const baseFiles = { ...(history[d] || {}), ...(live?.days?.[d] || {}) };
+      const extraFiles = window.ERCOT_DESK ? (extraNodes.byDay[d] || null) : null;
+      if (!extraFiles) {
+        merged[d] = baseFiles;
+        continue;
+      }
+      const dayMerged = {};
+      for (const [prod, rec] of Object.entries(baseFiles)) {
+        const ep = extraFiles[prod]?.points;
+        if (ep && rec?.points) {
+          dayMerged[prod] = { ...rec, points: { ...rec.points, ...ep } };
+        } else {
+          dayMerged[prod] = rec;
+        }
+      }
+      merged[d] = dayMerged;
+    }
     if (Object.keys(merged).length) data = { ...live, days: merged, errors: live?.errors || {} };
     render();
   }
@@ -179,7 +246,7 @@
   const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
   const klass = { hub: 'hub', load_zone: 'zone', resource_node: 'node' };
   const pairedView = Boolean(window.ERCOT_DESK || window.ERCOT_RT_DAYS || window.ERCOT_RT_BASE);
-  const rtColor = '#f68b80';
+  const rtColor = '#b69ee8';
   const quoted = new Intl.NumberFormat('en-US', {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6,
   });
@@ -883,6 +950,7 @@
         Object.values(hours).some((x) => rtReading(x).count)))) || dates[0] : dates[0];
     date.value = followLatest || !dates.includes(previous) ? initial : previous;
     if (pairedView) fetchRT(date.value);
+    if (window.ERCOT_DESK) fetchExtraNodes(date.value);
     el('auction-prev').disabled = date.selectedIndex === dates.length - 1;
     el('auction-next').disabled = date.selectedIndex === 0;
     const day = data.days[date.value] || {},
@@ -896,7 +964,7 @@
     else if (slots.includes(keep.slice(0, 2))) hour.value = keep.slice(0, 2);
     if (!slots.length) return;
     point.options[0].textContent = {
-      all: 'All 19 locations',
+      all: `All ${points.length} locations`,
       hub: 'All hubs',
       load_zone: 'All load zones',
       resource_node: 'All nodes',
@@ -1087,6 +1155,7 @@
   }
   render();
   load();
+  if (window.ERCOT_DESK) loadExtraMeta();
   if (!el('auction-view').hidden) ensureHistory();
   function scheduleLocalRead() {
     const next = marketSchedule(new Date()).next;
