@@ -3180,7 +3180,7 @@ button, .input-icon, .date-box, .model-watch-card {
 /* Systematic Carry / Specialist Book tab */
 #model-view .topline { padding-bottom: 15px; }
 #model-date { width: 196px; min-width: 0; padding: 0 10px 0 32px; }
-#model-leg { width: 238px; }
+#model-leg { width: 296px; }
 #model-hour { width: 212px; }
 #model-status {
   display: flex; align-items: center; gap: 7px; font-weight: 580; color: var(--secondary);
@@ -4375,7 +4375,7 @@ button, .input-icon, .date-box, .model-watch-card {
   .ercot-credit-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1150px) {
-  #model-leg { width: 224px; }
+  #model-leg { width: 262px; }
   .model-auction-table td small { display: none; }
 }
 @media (max-width: 800px) {
