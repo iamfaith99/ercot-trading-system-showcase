@@ -89,7 +89,7 @@
 </div></header>
 <main class="shell" id="model-view">
   <div class="topline">
-    <div class="page-heading"><div class="product-label">ERCOT Wholesale Power · Offers, Bids &amp; Ancillary Services</div><h1>ERCOT Trading System</h1>
+    <div class="page-heading"><div class="product-label">ERCOT Wholesale Power · Energy, Reserves &amp; Congestion</div><h1>ERCOT Trading System</h1>
       <div class="feed-detail"><span id="model-status" role="status"></span><span id="model-stamp"></span></div>
     </div>
     <div class="auction-filters">
@@ -98,15 +98,17 @@
         <div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-cal"/></svg><select id="model-date"></select></div>
         <button class="step" id="model-next" aria-label="Next delivery date"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
       </div></div>
-      <div class="picker"><label for="model-leg">Sleeve</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-model"/></svg><select id="model-leg">
-        <option value="all">All sleeves</option>
+      <div class="picker"><label for="model-leg">Financial Instruments</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-model"/></svg><select id="model-leg">
+        <option value="all">All 4 instruments</option>
         <option value="energy_offer">Energy Offers</option>
-        <option value="energy_bid">Energy Bids (Spike Hedge)</option>
-        <option value="as_offer">Ancillary Services</option>
+        <option value="energy_bid">Energy Bids</option>
+        <option value="as_offer">Ancillary Reserves</option>
+        <option value="congestion_ptp">Congestion (PTP)</option>
       </select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
       <div class="picker" id="model-hour-control"><label for="model-hour">Delivery hour · CT</label><div class="input-icon"><svg aria-hidden="true" class="icon"><use href="#ic-clock"/></svg><select id="model-hour"></select><svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg></div></div>
     </div>
   </div>
+  <div id="public-model-switcher" class="public-model-switcher" role="tablist" aria-label="Select trading model"></div>
   <div id="model-content" hidden>
     <div class="market-grid">
       <section class="profile dark-panel" aria-labelledby="model-profile-title">
@@ -134,8 +136,8 @@
         <div id="model-fc-tip" hidden></div>
       </section>
       <section class="panel hubs comparing model-hubs" aria-labelledby="model-hubs-title">
-        <div class="hub-title"><h2 id="model-hubs-title">Sleeve breakdown</h2><span id="model-hub-hour"></span></div>
-        <div class="hub-row model-hub-labels"><span>Sleeve / Scope</span><span>Cleared · MW</span><span>Expected</span><span>Paper</span></div>
+        <div class="hub-title"><h2 id="model-hubs-title">Instrument breakdown</h2><span id="model-hub-hour"></span></div>
+        <div class="hub-row model-hub-labels"><span>Instrument / Scope</span><span>Cleared · MW</span><span>Expected</span><span>Paper</span></div>
         <div id="model-list"></div>
         <div class="model-hub-foot" id="model-hub-foot"></div>
       </section>
@@ -149,6 +151,7 @@
         <span id="model-ercot-status" class="book-tag missed">Paper estimate</span>
       </div>
       <div class="ercot-credit-grid public-capital-grid" id="model-ercot-grid"></div>
+      <p class="public-model-explainer" id="model-how-it-works" hidden></p>
       <p class="auction-note" id="model-ercot-note" hidden></p>
     </section>
     <section class="panel auction-panel" aria-labelledby="model-table-title">
@@ -156,9 +159,9 @@
         <div class="ledger-title"><h2 id="model-table-title">Hourly Portfolio Summary</h2><span id="model-row-count"></span></div>
         <div class="ledger-actions">
           <div class="segmented" id="model-book-view" role="group" aria-label="Portfolio view">
-            <button type="button" data-bview="hourly" aria-pressed="true">Hourly Portfolio</button>
-            <button type="button" data-bview="locations" aria-pressed="false">Book Locations</button>
-            <button type="button" data-bview="receipts" aria-pressed="false">Audit Receipts</button>
+            <button type="button" data-bview="hourly" aria-pressed="true">Hourly breakdown</button>
+            <button type="button" data-bview="locations" aria-pressed="false">Instrument mix</button>
+            <button type="button" data-bview="receipts" aria-pressed="false">Verification receipts</button>
           </div>
           <button type="button" id="model-clear-hour" class="download" hidden><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg> All 24 hours</button>
         </div>
@@ -170,7 +173,7 @@
   <section class="public-disclaimer" aria-label="Important disclosures">
     <h3>Important Disclosures &amp; Hypothetical Performance Notice</h3>
     <p><strong>Hypothetical Paper Simulation Only:</strong> All figures on this page represent hypothetical paper simulations modeled against a $500,000 ERCOT Counter-Party account. Zero live capital is deposited or at risk, and zero orders are transmitted to ERCOT. Simulated paper trading cannot fully account for real-world market impact, auction liquidity shifts, operational outages, or counterparty financing costs.</p>
-    <p><strong>Regime Separation &amp; Sample Size:</strong> Offline out-of-sample replay (Dec 9–17, 2026) and prospective paper tracking (Dec 20, 2026 onward) are reported strictly separately with zero retrospective backfill. Pre-settlement prospective figures display ex-ante expected values until Real-Time settlement completes; early prospective observations represent a limited initial sample and do not establish long-run statistical significance or future returns.</p>
+    <p><strong>Regime Separation &amp; Sample Size:</strong> Offline out-of-sample replay and prospective daily paper tracking are reported strictly separately with zero retrospective backfill. Cobalt began prospective paper tracking on Dec 20, 2026; Prism and Aegis are armed to begin prospective paper tracking on Dec 27, 2026. Pre-settlement prospective figures display ex-ante expected values until Real-Time settlement completes; early prospective observations represent a limited initial sample and do not establish long-run statistical significance or future returns.</p>
     <p><strong>Public Data &amp; Informational Purpose Only:</strong> Settlement prices come exclusively from public ERCOT reports (<code>NP4-190-CD</code>, <code>NP6-905-CD</code>, <code>NP4-188-CD</code>, <code>NP6-331-CD</code>). This showcase is an independent quantitative research artifact provided solely for informational purposes and does not constitute investment, trading, or financial advice, nor an offer or solicitation to buy or sell any financial instrument or strategy.</p>
   </section>
   <footer class="source-foot"><span>ERCOT Trading System · Hypothetical paper research showcase · Public ERCOT settlement prices</span><span>All times Central</span></footer>
@@ -178,18 +181,18 @@
 <dialog id="model-info" aria-labelledby="model-info-heading">
   <div class="dialog-head"><h2 id="model-info-heading">Methodology</h2><button type="button" id="model-info-close" aria-label="Close method">×</button></div>
   <div class="dialog-body">
-    <h3>What the paper book tracks</h3>
-    <p>The book combines Energy Offers, Energy Bids and Ancillary Service Offers. December 9–17, 2026 is a historical replay. December 18–19 are inactive. Daily paper tracking began December 20. The separate monitoring review treats that first day as a warmup and counts observations from December 21.</p>
-    <p>The study freezes orders before 9:30 a.m. Central. ERCOT’s normal day-ahead submission deadline is 10 a.m. Central. Expected profit comes from the model. Partial real-time prices can still change the marked result.</p>
+    <h3>Three models, four financial instruments</h3>
+    <p>This showcase tracks three independent paper models on the same modeled $500,000 ERCOT Counter-Party account: <strong>Cobalt</strong> (adaptive decision trees), <strong>Prism</strong> (pure statistical pricing with zero decision trees), and <strong>Aegis</strong> (a flagship ensemble blending Cobalt and Prism behind multi-horizon risk limits). Across the Texas day-ahead and real-time markets, positions span four financial instruments: Energy Offers, Energy Bids, Ancillary Reserves, and Congestion Spreads (Point-to-Point Obligations).</p>
+    <p>Offline out-of-sample replay and prospective daily paper tracking are kept strictly separate. Daily paper commitments are cryptographically locked before 9:30 a.m. Central, ahead of ERCOT’s 10:00 a.m. Central day-ahead submission deadline. Partial real-time prices can still change an in-progress day’s marked result.</p>
     <h3>How paper results are calculated</h3>
-    <p>For cleared Energy Offers and reserve offers, the model multiplies the day-ahead price minus the real-time price by the awarded quantity. For Energy Bids it reverses the spread and deducts a modeled $0.15/MWh cost. No additional per-unit fee is applied to offers. The paper result excludes funding, market impact and participant charges. Actual awards and costs may differ.</p>
-    <p>Colored columns show the original forecast by product. A white horizontal bar shows actual paper P&amp;L for the hour using only positions with published real-time prices. A bar at zero means the observed result is zero. The white bar appears when the first result is available. The simulation assumes a full fill when a price meets the limit. Historical awards provide limited evidence at some sizes, especially for low-priced Regulation Down. Volume limits are research assumptions.</p>
+    <p>For cleared Energy Offers and reserve offers, the model multiplies the day-ahead price minus the real-time price by the awarded quantity. For Energy Bids and Congestion Spreads it reverses the spread and deducts a modeled $0.15/MWh cost. No additional per-unit fee is applied to offers. The paper result excludes funding, market impact and participant charges. Actual awards and costs may differ.</p>
+    <p>Colored columns show the original forecast by instrument. A white horizontal bar shows actual paper P&amp;L for the hour using only positions with published real-time prices. A bar at zero means the observed result is zero. The white bar appears when the first result is available. The simulation assumes a full fill when a price meets the limit. Volume limits are research assumptions.</p>
     <h3>What the capital figures mean</h3>
     <p>The simulation assumes $500,000 in capital, including a $200,000 independent amount and $300,000 in working capital. A pending order reduces estimated headroom once. The exposure estimate uses a trade-only scenario and the public settlement schedule. Calendar dates do not establish actual cash transfers.</p>
     <p>Participant statements, account adjustments and available credit remain unverified. All positions and returns are hypothetical.</p>
     <h3>Source, timing &amp; transparency policy</h3>
     <p>This showcase uses public ERCOT settlement prices from <code>NP4-190-CD</code> (Day-Ahead SPP), <code>NP6-905-CD</code> (Real-Time SPP, averaging four 15-minute intervals per delivery hour), <code>NP4-188-CD</code> (Day-Ahead AS MCPC), and <code>NP6-331-CD</code> (Real-Time AS MCPC), plus public 60-day DAM disclosures (<code>NP3-966-ER</code>) for Participant Positioning. Automated updates publish hourly as ERCOT Real-Time settlement hours finalize.</p>
-    <p>For portfolio transparency, active ERCOT Hubs, Load Zones, Resource Nodes, and AS products are summarized in the <strong>Book Locations</strong> tab, and cryptographic SHA-256 pre-cutoff commitments are published in <strong>Audit Receipts</strong>. Raw EWS XML payloads and proprietary model signal scores remain omitted.</p>
+    <p>For clean, high-level transparency without exposing proprietary node or corridor signals, daily activity is aggregated by delivery hour and financial instrument category, while cryptographic SHA-256 pre-cutoff commitments are published in <strong>Verification receipts</strong>. Raw EWS XML payloads and proprietary signal scores remain omitted.</p>
   </div>
 </dialog>
 <main class="shell" id="auction-view" hidden>

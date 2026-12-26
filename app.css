@@ -1,4 +1,4 @@
-/* Native controls, charts and tables use the same appearance palette. */
+
 :root {
   color-scheme: light;
   --ink: #211e1b;
@@ -1077,7 +1077,7 @@ dialog::backdrop {
   margin: 0 0 0.5rem;
 }
 
-/* Common desk navigation and controls */
+
 
 body {
   font-variant-numeric: tabular-nums;
@@ -1471,7 +1471,7 @@ input::placeholder {
   color: white;
   background: #594328;
 }
-/* Auction profile and five same-hour reference prices */
+
 .market-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(402px, 1fr);
@@ -1685,7 +1685,7 @@ input::placeholder {
   font-size: 13px;
   font-weight: 575;
 }
-/* Numerical tables stay exact. The tracks encode volume on one scale for both sides. */
+
 .auction-panel {
   margin-top: 21px;
 }
@@ -1843,7 +1843,7 @@ input::placeholder {
 #auction-view .source-foot span:first-child {
   margin-left: 0;
 }
-/* Participant positioning */
+
 .workgrid {
   grid-template-columns: minmax(318px, 26%) minmax(0, 1fr);
   gap: 20px;
@@ -2452,7 +2452,7 @@ dialog::backdrop {
   }
 }
 
-/* Retain all three appearance controls when labels no longer fit. */
+
 @media (min-width: 801px) and (max-width: 1150px), (max-width: 610px) {
   .mast-tools {
     gap: 8px;
@@ -2480,7 +2480,7 @@ dialog::backdrop {
   }
 }
 
-/* Local desk: DA, RT and the same-point spread use a shared delivery clock. */
+
 .market-live .topline { padding-bottom: 15px; }
 #rt-strip, .rt-nav, #compare-prices { display: flex; align-items: center; }
 #rt-strip {
@@ -2556,7 +2556,7 @@ dialog::backdrop {
   .market-live #compare-prices strong { font-size:18px; }
 }
 
-/* Model Forecasts & Live Paper MTM tab. */
+
 .model-filters { gap: 12px; flex-wrap: wrap; }
 #model-view .segmented button { white-space: nowrap; }
 #model-date { min-width: 196px; }
@@ -2879,7 +2879,7 @@ button.model-arm-row[aria-pressed='true'] { background: var(--accent-bg); box-sh
   .model-filters .picker { width: 100%; min-width: 0; }
   .model-bottom-grid .table-wrap { overflow-x: auto; }
 }
-/* Research desk. Shared navigation sits above the model cover on both delivery paths. */
+
 body { -webkit-font-smoothing: antialiased; }
 .brand b { color: var(--accent); }
 .masthead { background: var(--canvas); }
@@ -3177,7 +3177,7 @@ button, .input-icon, .date-box, .model-watch-card {
   .model-t13-chip b { white-space: normal; }
 }
 
-/* Systematic Carry / Specialist Book tab */
+
 #model-view .topline { padding-bottom: 15px; }
 #model-date { width: 196px; min-width: 0; padding: 0 10px 0 32px; }
 #model-leg { width: 320px; }
@@ -3600,7 +3600,7 @@ button, .input-icon, .date-box, .model-watch-card {
   border-top: 1.5px solid var(--line);
   background: var(--subtle);
 }
-/* ── CFTC Electricity Futures & Speculative Sentiment Index (Public + Private UI) ── */
+
 .cftc-section {
   --cftc-nc: var(--hub-orange);
   --cftc-swap: var(--hub-blue);
@@ -3814,7 +3814,7 @@ button, .input-icon, .date-box, .model-watch-card {
   color: var(--ink);
   font-weight: 630;
 }
-/* ── Right Card: 3-Year Normalized Speculative Sentiment Index ── */
+
 .cftc-sentiment-card {
   padding: 18px 22px 18px;
   gap: 14px;
@@ -3974,7 +3974,7 @@ button, .input-icon, .date-box, .model-watch-card {
   color: var(--ink);
   font-weight: 640;
 }
-/* ── Hierarchical Participant Positioning Ledger ── */
+
 .cftc-ledger-wrap {
   margin-top: 0;
 }
@@ -4043,7 +4043,7 @@ button, .input-icon, .date-box, .model-watch-card {
 .cftc-ledger-child td {
   background: var(--paper);
 }
-/* ── All-Contracts Screener Table ── */
+
 .cftc-table-head {
   padding: 18px 22px 12px;
   align-items: center;
@@ -4393,7 +4393,7 @@ button, .input-icon, .date-box, .model-watch-card {
   #model-view .ledger-actions { gap: 8px; }
 }
 
-/* Keep the paper book readable when four full-width columns no longer fit. */
+
 #model-view .profile-top .rt-nav { flex-wrap: wrap; }
 .private-badge {
   display: inline-flex;
@@ -4417,8 +4417,7 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-site .mast-tools .appearance span,
   .private-desk .mast-tools .appearance span { display: none; }
 }
-/* The private label takes additional space. Keep all three tabs and the
-   help and appearance controls accessible at intermediate tablet widths. */
+
 @media (min-width: 801px) and (max-width: 1024px) {
   .private-desk .mast-wrap { flex-wrap:wrap; gap:0; padding-top:13px; height:auto; }
   .private-desk .view-nav { order:3; width:100%; height:48px; gap:24px; }
@@ -4454,7 +4453,7 @@ button, .input-icon, .date-box, .model-watch-card {
   .public-showcase #model-view .auction-filters .picker:first-child { grid-column: auto; }
 }
 
-/* Keep the basis explanation on its own line at phone and split-screen widths. */
+
 #model-fc-legend .paper-basis-key {
   flex: 1 0 100%;
   color: #d4d0ca;
@@ -4471,7 +4470,7 @@ button, .input-icon, .date-box, .model-watch-card {
   #model-view #model-chart-axis-label { flex-basis: 100%; line-height: 1.4; text-align: left; }
 }
 
-/* Match the white horizontal mark used at the observed hourly value. */
+
 #model-fc-legend i.fc-actual {
   width:19px; height:3px; border-radius:1px;
   background:#fff; box-shadow:0 0 0 1px #141316;
@@ -4484,7 +4483,7 @@ button, .input-icon, .date-box, .model-watch-card {
 #model-fc-tip { max-width:calc(100% - 22px); }
 #model-fc-chart [data-series="actual"] { filter:drop-shadow(0 1px 2px #0004); }
 
-/* The same reported quarters remain visible on a phone and in the full desk. */
+
 #rt-intervals:not([hidden]) {
   display:grid; grid-template-columns:1.15fr repeat(4, minmax(0, 1fr)); gap:0;
   padding:11px 0; margin:5px 0 7px; border-block:1px solid #ffffff16;
@@ -4498,7 +4497,7 @@ button, .input-icon, .date-box, .model-watch-card {
 #rt-intervals .rt-pending strong { color:#8d8787; }
 #auction-view .profile { container: profile / inline-size; }
 
-/* Private Desk AI Desk Journal & Morning Pre-Mortem Notes Panel */
+
 .journal-panel { margin-top: 16px; padding-bottom: 14px; }
 .journal-head { align-items: center; gap: 12px; }
 .journal-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -4609,7 +4608,7 @@ button, .input-icon, .date-box, .model-watch-card {
   #auction-view #compare-prices strong { font-size:clamp(16px,5.8cqi,22px); }
 }
 
-/* Top multi-book switcher bar and 4th-leg counter-flow pill */
+
 .book-switcher {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -4804,7 +4803,7 @@ button, .input-icon, .date-box, .model-watch-card {
   }
 }
 
-/* Unified regime gear status bar (private desk flagship tab) */
+
 .regime-gear-bar {
   display: flex;
   align-items: center;
@@ -4863,7 +4862,7 @@ button, .input-icon, .date-box, .model-watch-card {
   line-height: 1.35;
 }
 
-/* Human-Readable Best-of-3 v1.5 AI Desk Journal Redesign */
+
 .journal-wh-grid-4 {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -5243,7 +5242,7 @@ button, .input-icon, .date-box, .model-watch-card {
   font-variant-numeric: tabular-nums;
 }
 
-/* Hourly Auction: Resource Node fuel category filter bar & row badges */
+
 .auction-fuel-bar {
   display: flex;
   align-items: center;
@@ -5377,7 +5376,7 @@ button, .input-icon, .date-box, .model-watch-card {
 :root[data-theme='dark'] .fuel-chip.fuel-nuclear { color: #f472b6; background: rgba(244, 114, 182, 0.14); border-color: rgba(244, 114, 182, 0.36); }
 :root[data-theme='dark'] .fuel-chip.fuel-coal { color: #cbd5e1; background: rgba(148, 163, 184, 0.16); border-color: rgba(148, 163, 184, 0.38); }
 
-/* Cross-view Submission Book & Settlement -> Hourly Auction jump buttons */
+
 .inst-jump-btn {
   display: inline-flex;
   align-items: center;
@@ -5461,7 +5460,7 @@ button, .input-icon, .date-box, .model-watch-card {
   user-select: none;
 }
 
-/* Trading Journal chronological sort-order & era-filter toolbars */
+
 .journal-order-bar {
   display: flex;
   align-items: center;
@@ -5537,7 +5536,7 @@ button, .input-icon, .date-box, .model-watch-card {
   }
 }
 
-/* Public Showcase 3-Model Switcher & Institutional Polish */
+
 .public-model-switcher {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -5548,7 +5547,7 @@ button, .input-icon, .date-box, .model-watch-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   width: 100%;
   min-width: 0;
@@ -5601,8 +5600,16 @@ button, .input-icon, .date-box, .model-watch-card {
   height: 8px;
   border-radius: 50%;
   flex: 0 0 auto;
-  background: var(--model-accent, var(--accent));
+  background: var(--model-accent-light, var(--model-accent, var(--accent)));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
 }
+:root[data-theme='dark'] .public-model-dot {
+  background: var(--model-accent, var(--accent));
+  box-shadow: none;
+}
+.public-model-card[data-model-id='cobalt'] { --model-accent-light: #20749c; }
+.public-model-card[data-model-id='prism'] { --model-accent-light: #7c3aed; }
+.public-model-card[data-model-id='aegis'] { --model-accent-light: #b07414; }
 .public-model-name {
   font-size: 15.5px;
   font-weight: 700;
@@ -5673,6 +5680,7 @@ button, .input-icon, .date-box, .model-watch-card {
   display: block;
   width: 100%;
   min-width: 0;
+  margin-bottom: auto;
   font-size: 12.2px;
   line-height: 1.42;
   color: var(--secondary);
@@ -5811,5 +5819,18 @@ button, .input-icon, .date-box, .model-watch-card {
   }
   .public-model-replay-pill {
     white-space: normal;
+  }
+  .public-showcase #model-book-view {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 2px;
+  }
+  .public-showcase #model-book-view button {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 5px 8px;
+    font-size: 11.5px;
+    white-space: nowrap;
   }
 }
