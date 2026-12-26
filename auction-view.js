@@ -2,8 +2,36 @@
 (() => {
   'use strict';
   const el = (id) => document.getElementById(id);
-  const points = [...(window.DATA?.points || [])];
-  const extraNodes = { metaLoaded: false, byDay: {}, pending: new Set() };
+  const FUEL_CATEGORIES = [
+    { key: 'gas', label: 'Gas' },
+    { key: 'wind', label: 'Wind' },
+    { key: 'solar', label: 'Solar' },
+    { key: 'battery', label: 'Battery' },
+    { key: 'nuclear', label: 'Nuclear' },
+    { key: 'coal', label: 'Coal' },
+  ];
+  const FUEL_LABEL_BY_KEY = Object.fromEntries(FUEL_CATEGORIES.map((f) => [f.key, f.label]));
+  const KIND_RANK = { hub: 0, load_zone: 1, resource_node: 2 };
+  // Verified against ERCOT 60-day disclosure (NP3-966-ER) so canonical nodes carry accurate fuel metadata immediately.
+  const CANONICAL_NODE_META = {
+    CAPRIDGE_ALL: { fuel: 'wind', fuel_label: 'Wind', category: 'wind', ercot_resource_type: 'WIND', asset_type: 'Wind Resource Node' },
+    CANYONWD_ALL: { fuel: 'wind', fuel_label: 'Wind', category: 'wind', ercot_resource_type: 'WIND', asset_type: 'Wind Resource Node' },
+    STP_STP_G2:   { fuel: 'nuclear', fuel_label: 'Nuclear', category: 'nuclear', ercot_resource_type: 'NUC', asset_type: 'Nuclear Baseload RN' },
+    HHGT_KENDAL:  { fuel: 'wind', fuel_label: 'Wind', category: 'wind', ercot_resource_type: 'WIND', asset_type: 'Wind Resource Node' },
+    PANDA_T1_CT1: { fuel: 'gas', fuel_label: 'Gas', category: 'gas', ercot_resource_type: 'CCGT90', asset_type: 'Gas Combined-Cycle RN' },
+    MAND_SLR_RN:  { fuel: 'solar', fuel_label: 'Solar', category: 'solar', ercot_resource_type: 'PVGR', asset_type: 'Solar Resource Node' },
+    AMO_AMOCO_G1: { fuel: 'gas', fuel_label: 'Gas', category: 'gas', ercot_resource_type: 'CCGT90', asset_type: 'Gas Cogen CCGT RN' },
+    CVC_CVC_G2:   { fuel: 'gas', fuel_label: 'Gas', category: 'gas', ercot_resource_type: 'CCGT90', asset_type: 'Gas Cogen CCGT RN' },
+    PALACIOS_RN:  { fuel: 'battery', fuel_label: 'Battery', category: 'battery', ercot_resource_type: 'ESR', asset_type: 'Battery ESR Node' },
+  };
+  const points = (window.DATA?.points || []).map((p) => {
+    const base = { ...p };
+    if (base.kind === 'resource_node' && CANONICAL_NODE_META[base.code]) {
+      Object.assign(base, CANONICAL_NODE_META[base.code]);
+    }
+    return base;
+  });
+  const extraNodes = { metaLoaded: false, metaPromise: null, byDay: {}, pending: new Map() };
   const products = [
     ['NP4-190-CD', 'Prices'],
     ['NP4-192-CD', 'Energy bought'],
@@ -29,20 +57,36 @@
     live,
     history = {},
     historyRequested = false,
+    historyLoaded = Boolean(window.ERCOT_SNAPSHOT),
+    historyPromise = null,
+    liveLoaded = Boolean(window.ERCOT_SNAPSHOT),
     followLatest = true,
-    loading = false;
+    loading = false,
+    pendingTarget = null,
+    suppressNextHashParse = false;
   function ensureHistory() {
-    if (historyRequested || window.ERCOT_SNAPSHOT) return;
+    if (window.ERCOT_SNAPSHOT) return Promise.resolve();
+    if (historyPromise) return historyPromise;
     historyRequested = true;
-    const archive = document.createElement('script');
-    archive.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-history.js';
-    archive.onload = () => {
-      archive.remove();
-      history = window.ERCOT_AUCTION_HISTORY || {};
-      combine();
-    };
-    archive.onerror = () => archive.remove();
-    document.head.append(archive);
+    historyPromise = new Promise((resolve) => {
+      const archive = document.createElement('script');
+      archive.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-history.js';
+      archive.onload = () => {
+        archive.remove();
+        historyLoaded = true;
+        history = window.ERCOT_AUCTION_HISTORY || {};
+        combine();
+        resolve();
+      };
+      archive.onerror = () => {
+        archive.remove();
+        historyLoaded = true;
+        render();
+        resolve();
+      };
+      document.head.append(archive);
+    });
+    return historyPromise;
   }
   function show(view) {
     const auction = view === 'auction';
@@ -80,15 +124,112 @@
       ensureHistory();
       if (chartState) {
         window.requestAnimationFrame(drawProfile);
-        if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value,true);
+        const rtDay = pendingTarget?.day || date.value;
+        if (rtDay && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(rtDay, true);
       }
     }
   }
+  function normalizeAuctionHour(h, hb) {
+    if (hb != null && hb !== '') {
+      const n = Number(hb);
+      if (Number.isFinite(n) && n >= 0 && n <= 23) return String(Math.floor(n) + 1).padStart(2, '0');
+    }
+    if (h == null || h === '') return null;
+    if (typeof h === 'number' && Number.isFinite(h)) {
+      if (h >= 0 && h <= 23) return String(Math.floor(h) + 1).padStart(2, '0');
+      if (h === 24) return '24';
+      return null;
+    }
+    const raw = String(h).trim().toUpperCase().replace(/^HE\s*/, '');
+    if (!raw) return null;
+    if (raw === '0') return '01';
+    const m = raw.match(/^(\d{1,2})(R?)$/);
+    if (!m) return null;
+    const num = parseInt(m[1], 10);
+    if (num === 0) return '01';
+    if (num >= 1 && num <= 24) return String(num).padStart(2, '0') + (m[2] || '');
+    return null;
+  }
+  async function applyAuctionTarget({
+    day = '',
+    point: pt = '',
+    hour: hr = null,
+    hb = null,
+    series = 'compare',
+    fromHash = false,
+  } = {}) {
+    const cleanDay = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : '';
+    const cleanPoint = String(pt || '').trim();
+    const cleanHour = normalizeAuctionHour(hr, hb);
+    const cleanSeries =
+      series === 'price' || series === 'volume' || series === 'compare'
+        ? series === 'compare' && !pairedView
+          ? 'price'
+          : series
+        : pairedView
+          ? 'compare'
+          : 'price';
+
+    pendingTarget = {
+      day: cleanDay,
+      point: cleanPoint,
+      hour: cleanHour,
+      series: cleanSeries,
+    };
+    rt.follow = false;
+    followLatest = false;
+    viewSeries = cleanSeries;
+    group = 'all';
+    fuelFilter = 'all';
+
+    if (!fromHash && location.hash !== '#auction') {
+      suppressNextHashParse = true;
+      location.hash = 'auction';
+    }
+    show('auction');
+    const viewEl = el('auction-view');
+    if (viewEl) {
+      const top = Math.max(0, viewEl.getBoundingClientRect().top + window.scrollY - 76);
+      window.scrollTo({ top, behavior: 'smooth' });
+    }
+
+    const tasks = [];
+    if (window.ERCOT_DESK) tasks.push(loadExtraMeta());
+    tasks.push(ensureHistory());
+    if (cleanDay && window.ERCOT_DESK) tasks.push(fetchExtraNodes(cleanDay));
+    if (cleanDay && pairedView) tasks.push(fetchRT(cleanDay, true));
+
+    render();
+    await Promise.allSettled(tasks);
+    render();
+    if (chartState) window.requestAnimationFrame(drawProfile);
+  }
+  window.ERCOT_OPEN_AUCTION = async ({ day = '', point: pt = '', hour: hr = null, hb = null, series = 'compare' } = {}) =>
+    applyAuctionTarget({ day, point: pt, hour: hr, hb, series, fromHash: false });
   function navigate() {
-    if (location.hash === '#positioning') show('positioning');
-    else if (location.hash === '#model') show('model');
-    else if (location.hash === '#auction') show('auction');
-    else show('model');
+    if (suppressNextHashParse) {
+      suppressNextHashParse = false;
+      show('auction');
+      return;
+    }
+    const raw = location.hash || '';
+    if (raw === '#positioning') show('positioning');
+    else if (raw === '#model') show('model');
+    else if (raw === '#auction' || raw.startsWith('#auction?')) {
+      if (raw.startsWith('#auction?')) {
+        const qs = new URLSearchParams(raw.slice('#auction?'.length));
+        applyAuctionTarget({
+          day: qs.get('day') || '',
+          point: qs.get('point') || '',
+          hour: qs.get('hour'),
+          hb: qs.get('hb'),
+          series: qs.get('series') || (pairedView ? 'compare' : 'price'),
+          fromHash: true,
+        });
+      } else {
+        show('auction');
+      }
+    } else show('model');
   }
   el('auction-tab').onclick = () => {
     location.hash = 'auction';
@@ -106,12 +247,26 @@
     };
   }
   window.addEventListener('hashchange', navigate);
+  function sortPointsByKind() {
+    const indexed = points.map((p, i) => [p, i]);
+    indexed.sort((a, b) => (KIND_RANK[a[0].kind] ?? 9) - (KIND_RANK[b[0].kind] ?? 9) || a[1] - b[1]);
+    points.splice(0, points.length, ...indexed.map((x) => x[0]));
+  }
   function rebuildPointSelect() {
     const prev = point.value;
+    const byName = (a, b) => a.name.localeCompare(b.name);
     const hubs = points.filter((p) => p.kind === 'hub');
     const zones = points.filter((p) => p.kind === 'load_zone');
-    const coreNodes = points.filter((p) => p.kind === 'resource_node' && p.cohort !== 'V16B_ORTHO_44');
-    const orthoNodes = points.filter((p) => p.kind === 'resource_node' && p.cohort === 'V16B_ORTHO_44');
+    const nodes = points.filter((p) => p.kind === 'resource_node');
+    const gasNodes = nodes.filter((p) => p.fuel === 'gas').sort(byName);
+    const windNodes = nodes.filter((p) => p.fuel === 'wind').sort(byName);
+    const solarNodes = nodes.filter((p) => p.fuel === 'solar').sort(byName);
+    const batteryNodes = nodes.filter((p) => p.fuel === 'battery').sort(byName);
+    const nuclearNodes = nodes.filter((p) => p.fuel === 'nuclear').sort(byName);
+    const coalNodes = nodes.filter((p) => p.fuel === 'coal').sort(byName);
+    const nuclearCoalNodes = [...nuclearNodes, ...coalNodes].sort(byName);
+    const knownFuels = new Set(FUEL_CATEGORIES.map((f) => f.key));
+    const otherNodes = nodes.filter((p) => !knownFuels.has(p.fuel)).sort(byName);
     const frag = document.createDocumentFragment();
     frag.append(new Option(`All ${points.length} locations`, ''));
     const addGroup = (label, list) => {
@@ -121,75 +276,168 @@
       for (const p of list) og.append(new Option(p.name, p.code));
       frag.append(og);
     };
-    if (orthoNodes.length) {
-      addGroup('Trading Hubs', hubs);
-      addGroup('Load Zones', zones);
-      addGroup('Core & v6 Resource Nodes', coreNodes);
-      addGroup('v1.6b Orthogonal Nodes', orthoNodes);
-    } else {
-      for (const p of points) frag.append(new Option(p.name, p.code));
-    }
+    addGroup('Trading Hubs', hubs);
+    addGroup('Load Zones', zones);
+    addGroup('Gas Nodes', gasNodes);
+    addGroup('Wind Nodes', windNodes);
+    addGroup('Solar Nodes', solarNodes);
+    addGroup('Battery / Storage Nodes', batteryNodes);
+    addGroup(
+      nuclearNodes.length && coalNodes.length
+        ? 'Nuclear & Coal Nodes'
+        : coalNodes.length
+          ? 'Coal Nodes'
+          : 'Nuclear Nodes',
+      nuclearCoalNodes,
+    );
+    addGroup('Other Resource Nodes', otherNodes);
     point.replaceChildren(frag);
     if (prev && points.some((p) => p.code === prev)) point.value = prev;
   }
-  function ensureV16bGroupChip() {
-    const grpEl = el('groups');
-    if (!grpEl || grpEl.querySelector('[data-group="v16b"]')) return;
-    const nV16b = points.filter((p) => p.cohort === 'V16B_ORTHO_44').length;
-    if (!nV16b) return;
-    const btn = document.createElement('button');
-    btn.dataset.group = 'v16b';
-    btn.setAttribute('aria-pressed', String(group === 'v16b'));
-    btn.textContent = `v1.6b (${nV16b})`;
-    btn.onclick = () => {
-      group = 'v16b';
+  function updateGroupLabels() {
+    const counts = {
+      all: points.length,
+      hub: points.filter((p) => p.kind === 'hub').length,
+      load_zone: points.filter((p) => p.kind === 'load_zone').length,
+      resource_node: points.filter((p) => p.kind === 'resource_node').length,
+    };
+    const labels = {
+      all: 'All',
+      hub: 'Hubs',
+      load_zone: 'Load zones',
+      resource_node: 'Nodes',
+    };
+    document.querySelectorAll('#groups [data-group]').forEach((b) => {
+      const g = b.dataset.group;
+      if (g in labels) b.textContent = `${labels[g]} (${counts[g]})`;
+    });
+  }
+  function ensureFuelBar() {
+    let bar = el('auction-fuel-bar');
+    if (bar) return bar;
+    const head = document.querySelector('#auction-view .auction-panel .ledger-head');
+    if (!head) return null;
+    bar = document.createElement('div');
+    bar.id = 'auction-fuel-bar';
+    bar.className = 'auction-fuel-bar';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', 'Resource node fuel category');
+    head.after(bar);
+    return bar;
+  }
+  function renderFuelBar() {
+    const bar = ensureFuelBar();
+    if (!bar) return;
+    const detail = !!point.value;
+    const allNodes = points.filter((p) => p.kind === 'resource_node');
+    const showBar = !detail && (group === 'resource_node' || group === 'all') && allNodes.some((p) => p.fuel);
+    bar.hidden = !showBar;
+    if (!showBar) return;
+    const frag = document.createDocumentFragment();
+    frag.append(html('span', 'Node fuel', 'auction-fuel-label'));
+    const allBtn = html('button', `All nodes (${allNodes.length})`, 'auction-fuel-pill');
+    allBtn.type = 'button';
+    allBtn.dataset.fuel = 'all';
+    allBtn.setAttribute('aria-pressed', String(group === 'resource_node' && fuelFilter === 'all'));
+    allBtn.onclick = () => {
+      pendingTarget = null;
+      group = 'resource_node';
+      fuelFilter = 'all';
       render();
     };
-    grpEl.append(btn);
+    frag.append(allBtn);
+    for (const { key, label } of FUEL_CATEGORIES) {
+      const n = allNodes.filter((p) => p.fuel === key).length;
+      if (!n) continue;
+      const btn = html('button', `${label} (${n})`, `auction-fuel-pill fuel-${key}`);
+      btn.type = 'button';
+      btn.dataset.fuel = key;
+      btn.setAttribute('aria-pressed', String(group === 'resource_node' && fuelFilter === key));
+      btn.onclick = () => {
+        pendingTarget = null;
+        group = 'resource_node';
+        fuelFilter = key;
+        render();
+      };
+      frag.append(btn);
+    }
+    bar.replaceChildren(frag);
   }
+  sortPointsByKind();
   rebuildPointSelect();
-  async function loadExtraMeta() {
-    if (!window.ERCOT_DESK || extraNodes.metaLoaded) return;
-    extraNodes.metaLoaded = true;
-    try {
-      const res = await fetch('/api/auction/extra-meta', { cache: 'no-store' });
-      if (!res.ok) return;
-      const meta = await res.json();
-      const have = new Set(points.map((p) => p.code));
-      let added = 0;
-      for (const p of meta.points || []) {
-        if (p && p.code && !have.has(p.code)) {
-          points.push(p);
-          have.add(p.code);
-          added++;
+  updateGroupLabels();
+  function loadExtraMeta() {
+    if (!window.ERCOT_DESK) return Promise.resolve();
+    if (extraNodes.metaPromise) return extraNodes.metaPromise;
+    extraNodes.metaPromise = (async () => {
+      try {
+        const res = await fetch('/api/auction/extra-meta', { cache: 'no-store' });
+        if (!res.ok) return;
+        const meta = await res.json();
+        const byCode = new Map(points.map((p) => [p.code, p]));
+        let changed = false;
+        for (const c of meta.canonical_points || []) {
+          const existing = c && c.code ? byCode.get(c.code) : null;
+          if (existing) {
+            Object.assign(existing, {
+              kind: c.kind || existing.kind,
+              region: c.region ?? existing.region,
+              asset_type: c.asset_type ?? existing.asset_type,
+              fuel: c.fuel ?? existing.fuel,
+              fuel_label: c.fuel_label ?? existing.fuel_label,
+              category: c.category ?? existing.category,
+              ercot_resource_type: c.ercot_resource_type ?? existing.ercot_resource_type,
+            });
+            changed = true;
+          }
         }
-      }
-      if (added) {
-        rebuildPointSelect();
-        ensureV16bGroupChip();
+        for (const p of meta.points || []) {
+          if (!p || !p.code) continue;
+          const existing = byCode.get(p.code);
+          if (existing) {
+            Object.assign(existing, p);
+          } else {
+            const copy = { ...p };
+            points.push(copy);
+            byCode.set(copy.code, copy);
+          }
+          changed = true;
+        }
+        if (changed) {
+          sortPointsByKind();
+          rebuildPointSelect();
+          updateGroupLabels();
+        }
+      } catch {
+        // Keep canonical 19 locations if extra metadata is temporarily unavailable.
+      } finally {
+        extraNodes.metaLoaded = true;
         render();
       }
-    } catch {
-      // Keep canonical 19 locations if extra metadata is temporarily unavailable.
-    }
+    })();
+    return extraNodes.metaPromise;
   }
-  async function fetchExtraNodes(d) {
-    if (!window.ERCOT_DESK || !d || extraNodes.byDay[d] || extraNodes.pending.has(d)) return;
-    extraNodes.pending.add(d);
-    try {
-      const res = await fetch('/api/auction/extra-nodes?day=' + encodeURIComponent(d), { cache: 'no-store' });
-      if (!res.ok) return;
-      const packet = await res.json();
-      for (const [od, prods] of Object.entries(packet.days || {})) {
-        extraNodes.byDay[od] = prods;
+  function fetchExtraNodes(d) {
+    if (!window.ERCOT_DESK || !d || extraNodes.byDay[d]) return Promise.resolve();
+    if (extraNodes.pending.has(d)) return extraNodes.pending.get(d);
+    const req = (async () => {
+      try {
+        const res = await fetch('/api/auction/extra-nodes?day=' + encodeURIComponent(d), { cache: 'no-store' });
+        if (!res.ok) return;
+        const packet = await res.json();
+        for (const [od, prods] of Object.entries(packet.days || {})) {
+          extraNodes.byDay[od] = prods;
+        }
+        if (!extraNodes.byDay[d]) extraNodes.byDay[d] = {};
+        combine();
+      } catch {
+        // Non-fatal: canonical 19 locations continue displaying cleanly.
+      } finally {
+        extraNodes.pending.delete(d);
       }
-      if (!extraNodes.byDay[d]) extraNodes.byDay[d] = {};
-      combine();
-    } catch {
-      // Non-fatal: canonical 19 locations continue displaying cleanly.
-    } finally {
-      extraNodes.pending.delete(d);
-    }
+    })();
+    extraNodes.pending.set(d, req);
+    return req;
   }
   // Format ERCOT Hour-Ending slot ("01".."24", or DST fall-back "02R") into clock range + HE badge.
   function parseSlot(h) {
@@ -283,7 +531,12 @@
   const integer = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
   const klass = { hub: 'hub', load_zone: 'zone', resource_node: 'node' };
   const pairedView = Boolean(window.ERCOT_DESK || window.ERCOT_RT_DAYS || window.ERCOT_RT_BASE);
-  const rtColor = '#b69ee8';
+  function getRtColor() {
+    const profileEl = document.querySelector('#auction-view .profile');
+    const panelVal = profileEl ? getComputedStyle(profileEl).getPropertyValue('--rt-color').trim() : '';
+    const rootVal = getComputedStyle(document.documentElement).getPropertyValue('--rt-color').trim();
+    return panelVal || rootVal || '#5ad2ff';
+  }
   const quoted = new Intl.NumberFormat('en-US', {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6,
   });
@@ -438,6 +691,7 @@
     el('latest-rt').setAttribute('aria-pressed', String(rt.follow));
   }
   let group = 'all',
+    fuelFilter = 'all',
     viewSeries = pairedView ? 'compare' : 'price',
     sortKey = -1,
     ascending = true,
@@ -529,8 +783,12 @@
     return canvas;
   }
   function choosePoint(code) {
+    pendingTarget = null;
     point.value = code;
-    group = 'all';
+    if (code) {
+      group = 'all';
+      fuelFilter = 'all';
+    }
     sortKey = -1;
     render();
   }
@@ -570,7 +828,7 @@
             const rtPrice = obs.value;
             const gap = spread(v, rtPrice);
             const fmt = (x) => Number.isFinite(x) ? currency.format(x) : '—';
-            button.append(label, html('span',fmt(v)), html('strong',fmt(rtPrice) + (obs.partial ? '*' : '')),
+            button.append(label, html('span',fmt(v)), html('strong',fmt(rtPrice) + (obs.partial ? '*' : ''), 'rt-price'),
                           html('span', gap == null ? '—' : signed.format(gap), deltaClass(gap)));
           } else button.append(
             label,
@@ -587,6 +845,7 @@
     const prior = dayBefore(date.value),
       old = data.days[prior];
     const compare = viewSeries === 'compare', isPrice = viewSeries !== 'volume';
+    const rtColor = getRtColor();
     const pairs = compare ? slots.map((h) => matched(day, h, selected)) : [];
     const series = compare ? [
       { name: 'Day-ahead', color: light, key: 0 },
@@ -774,12 +1033,15 @@
         for (let i=0; i<line.values.length; i++) {
           const v = line.values[i];
           if (!Number.isFinite(v)) continue;
-          const point = line.obs[i];
+          const ptObs = line.obs[i];
+          if (i === current) {
+            rtLayer.append(svg('circle', { cx: x(i), cy: y(v), r: 9.5, fill: line.color, opacity: 0.22 }));
+          }
           const marker = svg('circle', {cx:x(i), cy:y(v), r:i===current ? 5.2 : 3.2,
-            fill:point.partial ? '#23191b' : line.color,
-            stroke:point.partial ? line.color : '#321e22','stroke-width':point.partial ? 2.8 : 1.2,
-            'data-rt-slot':slots[i], 'data-partial':String(point.partial),'data-price':v});
-          marker.append(svg('title',{},hourLabel(slots[i]) + ' · RT ' + amount(v) + ' · ' + point.coverage));
+            fill:ptObs.partial ? '#151517' : line.color,
+            stroke:ptObs.partial ? line.color : '#151517','stroke-width':ptObs.partial ? 2.6 : 1.5,
+            'data-rt-slot':slots[i], 'data-partial':String(ptObs.partial),'data-price':v});
+          marker.append(svg('title',{},hourLabel(slots[i]) + ' · RT ' + amount(v) + ' · ' + ptObs.coverage));
           rtLayer.append(marker);
         }
         s.append(rtLayer);
@@ -853,12 +1115,32 @@
     };
     canvas.replaceChildren(s);
   }
+  function makeFuelChip(p) {
+    if (!p || p.kind !== 'resource_node' || !p.fuel) return null;
+    const lbl = p.fuel_label || FUEL_LABEL_BY_KEY[p.fuel] || p.fuel;
+    const chip = html('span', lbl, `fuel-chip fuel-${p.fuel}`);
+    const details = [p.asset_type, p.ercot_resource_type ? `ERCOT ${p.ercot_resource_type}` : '', p.region]
+      .filter(Boolean)
+      .join(' · ');
+    if (details) chip.title = details;
+    return chip;
+  }
   function ledger(day, slots, selected, dates) {
     const detail = !!point.value;
     el('auction-row-label').textContent = detail ? 'Delivery Hour · CT' : 'Location';
     el('ledger-title').textContent = detail ? selected[0].name : 'Settlement points';
+    const oldDetailChip = el('ledger-detail-fuel');
+    if (oldDetailChip) oldDetailChip.remove();
+    if (detail && selected[0]) {
+      const dChip = makeFuelChip(selected[0]);
+      if (dChip) {
+        dChip.id = 'ledger-detail-fuel';
+        el('ledger-title').after(dChip);
+      }
+    }
     el('groups').hidden = detail;
     el('back-points').hidden = !detail;
+    renderFuelBar();
     const rows = detail
       ? slots.map((h) => [hourLabel(h), selected[0], h])
       : selected.map((p) => [p.name, p, hour.value]);
@@ -905,16 +1187,25 @@
           button.textContent = label;
           if (h === hour.value) row.className = 'active-hour';
           button.onclick = () => {
+            pendingTarget = null;
             rt.follow = followLatest = false;
             hour.value = h;
             render();
           };
         } else {
           button.classList.add('kind-' + klass[p.kind]);
-          button.append(icon(klass[p.kind]), html('span', p.name), html('small', p.code));
+          const main = html('span', null, 'point-main');
+          const nameRow = html('span', null, 'point-name-row');
+          nameRow.append(html('span', p.name, 'point-name'));
+          const chip = makeFuelChip(p);
+          if (chip) nameRow.append(chip);
+          main.append(nameRow, html('small', p.code));
+          button.append(icon(klass[p.kind]), main);
           button.onclick = () => choosePoint(p.code);
         }
-        button.title = detail ? 'Select ' + label : 'Show all hours for ' + p.name;
+        button.title = detail
+          ? 'Select ' + label
+          : 'Show all hours for ' + p.name + (p.asset_type ? ' · ' + p.asset_type : '');
         heading.append(button);
         row.append(heading);
         const exportRow = [date.value, h, p.code, p.name];
@@ -985,30 +1276,73 @@
     const initial = pairedView && rt.follow ? dates.find((day) => day <= today &&
       (!window.ERCOT_SNAPSHOT || !window.ERCOT_RT_DAYS || Object.values(window.ERCOT_RT_DAYS[day]?.points || {}).some((hours) =>
         Object.values(hours).some((x) => rtReading(x).count)))) || dates[0] : dates[0];
-    date.value = followLatest || !dates.includes(previous) ? initial : previous;
-    if (pairedView) fetchRT(date.value);
-    if (window.ERCOT_DESK) fetchExtraNodes(date.value);
+    if (pendingTarget) {
+      if (pendingTarget.day && dates.includes(pendingTarget.day)) {
+        date.value = pendingTarget.day;
+        followLatest = false;
+        rt.follow = false;
+      } else {
+        date.value = followLatest || !dates.includes(previous) ? initial : previous;
+      }
+      if (pendingTarget.point) {
+        if (points.some((p) => p.code === pendingTarget.point)) {
+          point.value = pendingTarget.point;
+          group = 'all';
+          fuelFilter = 'all';
+        }
+      } else {
+        point.value = '';
+        group = 'all';
+        fuelFilter = 'all';
+      }
+      if (pendingTarget.series) {
+        viewSeries = pendingTarget.series === 'compare' && !pairedView ? 'price' : pendingTarget.series;
+      }
+    } else {
+      date.value = followLatest || !dates.includes(previous) ? initial : previous;
+    }
+    const targetFetchDay = pendingTarget?.day || date.value;
+    if (pairedView) fetchRT(targetFetchDay);
+    if (window.ERCOT_DESK) fetchExtraNodes(targetFetchDay);
     el('auction-prev').disabled = date.selectedIndex === dates.length - 1;
     el('auction-next').disabled = date.selectedIndex === 0;
     const day = data.days[date.value] || {},
       slots = [...new Set(Object.values(day).flatMap((r) => r.hours))].sort();
-    const selected = points.filter((p) =>
-      point.value
-        ? p.code === point.value
-        : group === 'all' || (group === 'v16b' ? p.cohort === 'V16B_ORTHO_44' : p.kind === group),
-    );
-    const keep = (pairedView && rt.follow && lastRT(slots, selected)) || hour.value || '18';
+    const selected = points.filter((p) => {
+      if (point.value) return p.code === point.value;
+      if (group === 'all') return true;
+      if (group === 'resource_node') {
+        return p.kind === 'resource_node' && (fuelFilter === 'all' || p.fuel === fuelFilter);
+      }
+      return p.kind === group;
+    });
+    const wantHour =
+      pendingTarget && (!pendingTarget.day || date.value === pendingTarget.day) ? pendingTarget.hour : null;
+    const keep = wantHour || (pairedView && rt.follow && lastRT(slots, selected)) || hour.value || '18';
     hour.replaceChildren(...slots.map((h) => new Option(hourLabel(h), h)));
     if (slots.includes(keep)) hour.value = keep;
     else if (slots.includes(keep.slice(0, 2))) hour.value = keep.slice(0, 2);
+    if (pendingTarget) {
+      const dayDone = !pendingTarget.day || dates.includes(pendingTarget.day) || (historyLoaded && liveLoaded);
+      const pointDone =
+        !pendingTarget.point ||
+        points.some((p) => p.code === pendingTarget.point) ||
+        !window.ERCOT_DESK ||
+        extraNodes.metaLoaded;
+      if (dayDone && pointDone) pendingTarget = null;
+    }
     if (!slots.length) return;
-    point.options[0].textContent = {
-      all: `All ${points.length} locations`,
-      hub: 'All hubs',
-      load_zone: 'All load zones',
-      resource_node: 'All nodes',
-      v16b: `All ${points.filter((p) => p.cohort === 'V16B_ORTHO_44').length} v1.6b nodes`,
-    }[group];
+    const fuelMeta = FUEL_CATEGORIES.find((f) => f.key === fuelFilter);
+    point.options[0].textContent =
+      group === 'resource_node' && fuelFilter !== 'all' && fuelMeta
+        ? `All ${selected.length} ${fuelMeta.label.toLowerCase()} nodes`
+        : {
+            all: `All ${points.length} locations`,
+            hub: `All ${points.filter((p) => p.kind === 'hub').length} hubs`,
+            load_zone: `All ${points.filter((p) => p.kind === 'load_zone').length} load zones`,
+            resource_node: `All ${points.filter((p) => p.kind === 'resource_node').length} nodes`,
+          }[group];
+    updateGroupLabels();
     switchGroup(document.querySelectorAll('[data-group]'), 'group', group);
     switchGroup(document.querySelectorAll('[data-series]'), 'series', viewSeries);
     if (pairedView) rtSummary(slots,selected);
@@ -1070,12 +1404,14 @@
     script.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-market.js?t=' + Date.now();
     script.onload = () => {
       loading = false;
+      liveLoaded = true;
       script.remove();
       live = window.ERCOT_AUCTION;
       combine();
     };
     script.onerror = () => {
       loading = false;
+      liveLoaded = true;
       script.remove();
       render();
       // A saved standalone disclosure opens in its own view when the Mac feed is absent.
@@ -1084,12 +1420,13 @@
     document.head.append(script);
   }
   date.onchange = () => {
+    pendingTarget = null;
     rt.follow = false;
     followLatest = !pairedView && date.selectedIndex === 0;
     render();
   };
   point.onchange = () => choosePoint(point.value);
-  hour.onchange = () => { rt.follow = false; followLatest = false; render(); };
+  hour.onchange = () => { pendingTarget = null; rt.follow = false; followLatest = false; render(); };
   el('auction-prev').onclick = () => {
     date.selectedIndex++;
     date.onchange();
@@ -1104,6 +1441,7 @@
   document.querySelectorAll('[data-series]').forEach(
     (b) =>
       (b.onclick = () => {
+        pendingTarget = null;
         viewSeries = b.dataset.series;
         render();
       }),
@@ -1111,7 +1449,9 @@
   document.querySelectorAll('[data-group]').forEach(
     (b) =>
       (b.onclick = () => {
+        pendingTarget = null;
         group = b.dataset.group;
+        fuelFilter = 'all';
         render();
       }),
   );
@@ -1143,7 +1483,9 @@
       .map((row) => row.map((v) => '"' + String(v).replaceAll('"', '""') + '"').join(','))
       .join('\r\n');
     const link = html('a');
-    link.download = (pairedView ? 'ERCOT_DA_RT_' : 'ERCOT_DAM_') + date.value + '_' + (point.value || group + '_HE' + hour.value) + '.csv';
+    const scopeTag =
+      point.value || (group === 'resource_node' && fuelFilter !== 'all' ? 'nodes_' + fuelFilter : group) + '_HE' + hour.value;
+    link.download = (pairedView ? 'ERCOT_DA_RT_' : 'ERCOT_DAM_') + date.value + '_' + scopeTag + '.csv';
     link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
@@ -1157,12 +1499,14 @@
     document.querySelector('.source-foot span').textContent = 'ERCOT · Public settlement prices and auction volumes';
     document.querySelectorAll('.rt-col, #compare-toggle, #rt-strip').forEach((x) => x.hidden = false);
     el('latest-rt').onclick = () => {
+      pendingTarget = null;
       rt.follow = followLatest = true;
       viewSeries = 'compare';
       render();
       if (date.value && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(date.value, true);
     };
     el('latest-da').onclick = () => {
+      pendingTarget = null;
       rt.follow = false;
       followLatest = true;
       render();
@@ -1185,6 +1529,21 @@
   }
   if (window.ResizeObserver)
     new ResizeObserver(() => window.requestAnimationFrame(drawProfile)).observe(el('profile-chart'));
+  if (window.MutationObserver) {
+    new MutationObserver(() => {
+      if (!chartState) return;
+      const rtC = getRtColor();
+      for (const s of chartState.series) {
+        if (s.name === 'Real-time') s.color = rtC;
+      }
+      el('profile-legend')
+        ?.querySelectorAll('span')
+        .forEach((sp) => {
+          if (sp.textContent === 'Real-time') sp.style.setProperty('--key', rtC);
+        });
+      window.requestAnimationFrame(drawProfile);
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
   navigate();
   if (window.ERCOT_SNAPSHOT) {
     // A portable export is deliberately disconnected from the daily macOS refresh.
