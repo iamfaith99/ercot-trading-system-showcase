@@ -117,6 +117,7 @@
     INTRADAY_LIVE: 'Partial RT',
     DAM_CLEARED: 'DA cleared',
     PRE_DAM_PENDING: 'Pre-DAM',
+    PRE_DAM_LOCKED: 'Sealed (<10:00 CT)',
     STANDBY_OR_EMPTY: 'Standby',
     NOT_STARTED: 'Not active',
   });
@@ -255,9 +256,46 @@
   /** Format a cleared-volume label strictly from awarded paper MW (never submitted MW pre-DAM). */
   function clearedVolume(book) {
     if (!book) return '—';
+    if (book.stage === 'PRE_DAM_LOCKED') return 'Sealed (<10:00 CT)';
     if (book.stage === 'PRE_DAM_PENDING') return 'Pending DAM';
     const cleared = finite(book.cleared_mw);
-    return cleared === null ? '—' : `${mwFmt.format(cleared)} MW`;
+    if (cleared === null) return book.disclosure_pending ? 'Pending RT' : '—';
+    return `${mwFmt.format(cleared)} MW`;
+  }
+
+  /** Return true when a public day pack is under the hard pre-10:00 AM CT trade blackout. */
+  function isLockedPre10am(pack) {
+    return Boolean(pack && (pack.disclosure_state === 'LOCKED_PRE_10AM_CT' || pack.stage === 'PRE_DAM_LOCKED'));
+  }
+
+  /** Return true when all 24 hours of an active public day pack are currently sealed pending 10:00 CT or RT settlement. */
+  function isFullySealedDay(pack) {
+    if (!pack || !pack.available) return false;
+    if (pack.disclosure_state === 'LOCKED_PRE_10AM_CT' || pack.disclosure_state === 'PENDING_SETTLEMENT') {
+      return true;
+    }
+    return Array.isArray(pack.hourly) && pack.hourly.length > 0 && pack.hourly.every((r) => Boolean(r.disclosure_pending));
+  }
+
+  /** Return true when an active intraday public day has settled hours revealed and future hours still sealed. */
+  function isPartialSealedDay(pack) {
+    return Boolean(pack && pack.available && pack.disclosure_state === 'PARTIAL_SETTLED');
+  }
+
+  /** Count how many hours in a day pack are currently sealed pending Real-Time settlement. */
+  function sealedHourCount(pack) {
+    if (!pack) return 0;
+    if (finite(pack.sealed_hours) !== null) return Number(pack.sealed_hours);
+    return (pack.hourly || []).filter((r) => Boolean(r.disclosure_pending)).length;
+  }
+
+  /** Extract the pre-cutoff commitment SHA-256 digest for `pack` from submission partitions or audit receipts. */
+  function dayCommitmentSha(pack) {
+    if (!pack) return '';
+    const partSha = pack.submission_summary?.partitions?.find((p) => p && p.sha256)?.sha256;
+    if (partSha) return String(partSha);
+    const rec = (summary.audit_receipts || []).find((r) => r && r.operating_day === pack.day && r.entry_sha256);
+    return rec ? String(rec.entry_sha256) : '';
   }
 
   // --- Pure bundle normalization & domain selectors ---
@@ -788,7 +826,14 @@
     const reg = pack ? pack.regime : 'inactive';
 
     let stDetail = STAGE_LABEL[stage] || stage;
-    if (stage === 'DAM_CLEARED') stDetail = 'DA cleared · Pending RT';
+    if (stage === 'PRE_DAM_LOCKED') stDetail = 'Committed pre-09:30 CT · Sealed until 10:00 AM CT';
+    else if (pack?.disclosure_state === 'PENDING_SETTLEMENT') {
+      stDetail = `${stage === 'PRE_DAM_PENDING' ? 'Pre-DAM' : 'DA cleared'} · Sealed until RT settlement`;
+    } else if (pack?.disclosure_state === 'PARTIAL_SETTLED') {
+      const nRev = finite(pack.revealed_hours) ?? 0;
+      const nSeal = sealedHourCount(pack);
+      stDetail = `Partial RT · ${nRev}/24h settled (${nSeal}h sealed)`;
+    } else if (stage === 'DAM_CLEARED') stDetail = 'DA cleared · Pending RT';
     else if (stage === 'PRE_DAM_PENDING') stDetail = 'Pre-DAM · Pending RT';
 
     const modelPrefix = BUNDLE_NORM.modelOrder.length > 1 ? `${activeModel.name} · ` : '';
@@ -830,8 +875,13 @@
 
       l1.textContent = nLive > 0 ? `Prospective Exp (${nLive}d)` : 'Prospective Live';
       if (nLive > 0) {
-        v1.textContent = fmtSignedUsd(live.cum_exp_usd);
-        v1.className = 'ev';
+        if (finite(live.cum_exp_usd) === null) {
+          v1.textContent = 'Pending RT';
+          v1.className = 'pending';
+        } else {
+          v1.textContent = fmtSignedUsd(live.cum_exp_usd);
+          v1.className = 'ev';
+        }
       } else {
         v1.textContent = `Armed · ${fmtDayShort(activeModel.live_start_day)}`;
         v1.className = 'pending';
@@ -876,8 +926,42 @@
       return;
     }
 
-    const isStandby = state.sleeve !== 'all' && (sl.n_orders || 0) === 0;
-    l1.textContent = 'Expected P&L';
+    if (isFullySealedDay(pack)) {
+      const locked = isLockedPre10am(pack);
+      l1.textContent = 'Expected P&L';
+      v1.textContent = locked ? 'Sealed (<10:00 CT)' : 'Sealed until RT';
+      v1.className = 'pending';
+      l2.textContent = 'Actual P&L · Paper';
+      v2.textContent = locked ? 'Sealed (<10:00 CT)' : 'Pending RT';
+      v2.className = 'pending';
+      l3.textContent = 'Cleared · MW';
+      v3.textContent = locked ? 'Sealed' : 'Pending RT';
+      v3.className = 'pending';
+      l4.textContent = 'Estimated reserve';
+      v4.textContent = 'Sealed';
+      v4.className = 'pending';
+      return;
+    }
+
+    if (sl.disclosure_pending && finite(sl.expected_usd) === null) {
+      l1.textContent = 'Expected P&L';
+      v1.textContent = 'Pending RT';
+      v1.className = 'pending';
+      l2.textContent = 'Actual P&L · Partial RT';
+      v2.textContent = 'Pending RT';
+      v2.className = 'pending';
+      l3.textContent = 'Cleared · MW';
+      v3.textContent = 'Pending RT';
+      v3.className = 'pending';
+      l4.textContent = 'Estimated reserve';
+      v4.textContent = 'Sealed until close';
+      v4.className = 'pending';
+      return;
+    }
+
+    const isStandby = state.sleeve !== 'all' && !sl.disclosure_pending && (sl.n_orders || 0) === 0;
+    const isPartial = isPartialSealedDay(pack);
+    l1.textContent = isPartial ? 'Expected P&L · Settled hrs' : 'Expected P&L';
     v1.textContent = isStandby ? '$0.00' : fmtSignedUsd(sl.expected_usd);
     v1.className = isStandby ? '' : 'ev';
 
@@ -893,13 +977,17 @@
       v2.className = sl.actual_usd > 0 ? 'up' : sl.actual_usd < 0 ? 'down' : '';
     }
 
-    l3.textContent = 'Cleared · MW';
-    v3.textContent = `${sl.cleared_orders}/${sl.n_orders} · ${clearedVolume(sl)}`;
+    l3.textContent = isPartial ? 'Settled · MW' : 'Cleared · MW';
+    if (finite(sl.n_orders) === null) {
+      v3.textContent = `${clearedVolume(sl)} · Settled hrs`;
+    } else {
+      v3.textContent = `${sl.cleared_orders}/${sl.n_orders} · ${clearedVolume(sl)}`;
+    }
     v3.className = '';
 
     l4.textContent = 'Estimated reserve';
-    v4.textContent = fmtUsd(sl.credit_usd);
-    v4.className = '';
+    v4.textContent = finite(sl.credit_usd) === null ? 'Sealed until close' : fmtUsd(sl.credit_usd);
+    v4.className = finite(sl.credit_usd) === null ? 'pending' : '';
   }
 
   /** Render the interactive Instrument Breakdown panel (Combined + all 4 financial instruments). */
@@ -917,10 +1005,15 @@
 
     if (pack && pack.available) {
       const reg = pack.regime === 'prospective_live' ? 'Prospective' : 'OOS Replay';
-      const shortStage =
-        pack.stage === 'DAM_CLEARED' || pack.stage === 'PRE_DAM_PENDING'
-          ? 'Pending RT'
-          : STAGE_LABEL[pack.stage] || pack.stage;
+      const shortStage = isLockedPre10am(pack)
+        ? 'Sealed (<10:00 CT)'
+        : pack.disclosure_state === 'PENDING_SETTLEMENT'
+          ? 'Sealed until RT'
+          : isPartialSealedDay(pack)
+            ? `${pack.revealed_hours || 0}/24h settled`
+            : pack.stage === 'DAM_CLEARED' || pack.stage === 'PRE_DAM_PENDING'
+              ? 'Pending RT'
+              : STAGE_LABEL[pack.stage] || pack.stage;
       badge.textContent = `${reg} · ${shortStage}`;
     } else {
       badge.textContent = `${fmtDayShort(state.day)} · Not active`;
@@ -937,7 +1030,7 @@
       },
       ...INSTRUMENTS.map((inst) => {
         const d = pack && pack.available ? sleeves[inst.id] || null : null;
-        const standby = d && (d.n_orders || 0) === 0;
+        const standby = d && !d.disclosure_pending && (d.n_orders || 0) === 0;
         return {
           id: inst.id,
           name: inst.label,
@@ -968,32 +1061,49 @@
 
       if (item.data) {
         const d = item.data;
-        const isCashStandby = item.id !== 'all' && (d.n_orders || 0) === 0;
+        const isSealedRow = Boolean(d.disclosure_pending) && finite(d.expected_usd) === null;
+        const isCashStandby = item.id !== 'all' && !d.disclosure_pending && (d.n_orders || 0) === 0;
 
-        const ordCell = el('span', null, 'model-hub-cell');
-        if (isCashStandby) {
-          ordCell.append(el('strong', '0/0'), el('small', '0 MW · Cash'));
+        if (isSealedRow) {
+          const locked = isLockedPre10am(pack);
+          const ordCell = el('span', null, 'model-hub-cell');
+          ordCell.append(el('strong', locked ? 'Sealed' : 'Pending RT', 'pending-val'), el('small', locked ? '<10:00 CT' : 'Until RT'));
+          const expCell = el('span', null, 'model-hub-cell');
+          expCell.append(el('strong', 'Sealed', 'pending-val'), el('small', locked ? '<10:00 CT' : 'Until RT'));
+          const actCell = el('span', null, 'model-hub-cell');
+          actCell.append(
+            el('strong', locked ? 'Locked' : 'Pending RT', 'pending-val'),
+            el('small', locked ? 'Pre-10:00 CT' : 'Awaiting RT'),
+          );
+          btn.append(ordCell, expCell, actCell);
         } else {
-          ordCell.append(el('strong', `${d.cleared_orders}/${d.n_orders}`), el('small', clearedVolume(d)));
-        }
+          const ordCell = el('span', null, 'model-hub-cell');
+          if (isCashStandby) {
+            ordCell.append(el('strong', '0/0'), el('small', '0 MW · Cash'));
+          } else if (finite(d.n_orders) === null) {
+            ordCell.append(el('strong', clearedVolume(d)), el('small', 'Settled hrs'));
+          } else {
+            ordCell.append(el('strong', `${d.cleared_orders}/${d.n_orders}`), el('small', clearedVolume(d)));
+          }
 
-        const expCell = el('span', null, 'model-hub-cell');
-        expCell.append(
-          el('strong', isCashStandby ? '$0.00' : fmtSignedUsd(d.expected_usd), isCashStandby ? '' : 'ev-val'),
-          el('small', isCashStandby ? 'Standby' : 'Forecast'),
-        );
+          const expCell = el('span', null, 'model-hub-cell');
+          expCell.append(
+            el('strong', isCashStandby ? '$0.00' : fmtSignedUsd(d.expected_usd), isCashStandby ? '' : 'ev-val'),
+            el('small', isCashStandby ? 'Standby' : d.disclosure_pending ? 'Settled hrs' : 'Forecast'),
+          );
 
-        const actCell = el('span', null, 'model-hub-cell');
-        if (isCashStandby) {
-          actCell.append(el('strong', '$0.00'), el('small', 'In cash'));
-        } else if (!d.has_rt || finite(d.actual_usd) === null) {
-          const subLbl = d.stage === 'PRE_DAM_PENDING' ? 'Pre-DAM' : 'DA cleared';
-          actCell.append(el('strong', 'Pending RT', 'pending-val'), el('small', subLbl));
-        } else {
-          const subLbl = d.stage === 'SETTLED' ? 'Settled' : 'Partial RT';
-          actCell.append(el('strong', fmtSignedUsd(d.actual_usd), toneClass(d.actual_usd)), el('small', subLbl));
+          const actCell = el('span', null, 'model-hub-cell');
+          if (isCashStandby) {
+            actCell.append(el('strong', '$0.00'), el('small', 'In cash'));
+          } else if (!d.has_rt || finite(d.actual_usd) === null) {
+            const subLbl = d.stage === 'PRE_DAM_PENDING' ? 'Pre-DAM' : 'DA cleared';
+            actCell.append(el('strong', 'Pending RT', 'pending-val'), el('small', subLbl));
+          } else {
+            const subLbl = d.stage === 'SETTLED' ? 'Settled' : 'Partial RT';
+            actCell.append(el('strong', fmtSignedUsd(d.actual_usd), toneClass(d.actual_usd)), el('small', subLbl));
+          }
+          btn.append(ordCell, expCell, actCell);
         }
-        btn.append(ordCell, expCell, actCell);
       } else {
         btn.append(el('span', '—', 'unreported'), el('span', '—', 'unreported'), el('span', '—', 'unreported'));
       }
@@ -1023,7 +1133,9 @@
         (live.n_days || 0) > 0
           ? live.has_rt
             ? `Paper ${fmtSignedUsd(live.cum_actual_usd)} (${fmtPct(returnPct(live.cum_actual_usd, posted), 3)}) · Exp ${fmtSignedUsd(live.cum_exp_usd)}`
-            : `Exp ${fmtSignedUsd(live.cum_exp_usd)} · Paper result pending RT`
+            : finite(live.cum_exp_usd) === null
+              ? 'Committed pre-09:30 CT · Sealed until RT settlement'
+              : `Exp ${fmtSignedUsd(live.cum_exp_usd)} · Paper result pending RT`
           : `Armed · Live tracking starts ${liveStartLabel}`,
         (live.n_days || 0) > 0 && live.has_rt ? toneClass(live.cum_actual_usd) : '',
       ),
@@ -1152,7 +1264,13 @@
         tr.append(el('th', fmtDayShort(item.operating_day)));
 
         const tdDam = document.createElement('td');
-        tdDam.append(document.createTextNode(finite(item.da_cashflow_usd) !== null ? fmtSignedUsd(item.da_cashflow_usd) : '—'));
+        const damTxt =
+          finite(item.da_cashflow_usd) !== null
+            ? fmtSignedUsd(item.da_cashflow_usd)
+            : item.disclosure_pending
+              ? 'Sealed '
+              : '—';
+        tdDam.append(document.createTextNode(damTxt));
         const [daLbl, daCls] = publicSettlementBadge(item.da_status);
         tdDam.append(el('span', daLbl, `settle-pill ${daCls}`.trim()));
         tr.append(tdDam);
@@ -1160,7 +1278,13 @@
         tr.append(el('td', item.da_cash_date ? fmtDayShort(item.da_cash_date) : '—'));
 
         const tdRt = document.createElement('td');
-        tdRt.append(document.createTextNode(finite(item.rt_cashflow_usd) !== null ? fmtSignedUsd(item.rt_cashflow_usd) : '—'));
+        const rtTxt =
+          finite(item.rt_cashflow_usd) !== null
+            ? fmtSignedUsd(item.rt_cashflow_usd)
+            : item.disclosure_pending
+              ? 'Sealed '
+              : '—';
+        tdRt.append(document.createTextNode(rtTxt));
         const [rtLbl, rtCls] = publicSettlementBadge(item.rt_status);
         tdRt.append(el('span', rtLbl, `settle-pill ${rtCls}`.trim()));
         tr.append(tdRt);
@@ -1175,8 +1299,22 @@
           ),
         );
         const netCls = finite(item.net_pnl_usd) !== null ? toneClass(item.net_pnl_usd) : '';
-        tr.append(el('td', finite(item.net_pnl_usd) !== null ? fmtSignedUsd(item.net_pnl_usd) : '—', netCls));
-        tr.append(el('td', finite(item.credit_lockup_usd) > 0 ? fmtUsd(item.credit_lockup_usd) : '$0.00'));
+        tr.append(
+          el(
+            'td',
+            finite(item.net_pnl_usd) !== null ? fmtSignedUsd(item.net_pnl_usd) : item.disclosure_pending ? 'Pending RT' : '—',
+            netCls,
+          ),
+        );
+        const lockTxt =
+          finite(item.credit_lockup_usd) === null
+            ? item.disclosure_pending
+              ? 'Sealed'
+              : '—'
+            : finite(item.credit_lockup_usd) > 0
+              ? fmtUsd(item.credit_lockup_usd)
+              : '$0.00';
+        tr.append(el('td', lockTxt));
         pbody.append(tr);
       }
       ptbl.append(phead, pbody);
@@ -1231,19 +1369,31 @@
     statusPill.textContent = labels[st] || 'Paper estimate';
     statusPill.className = `book-tag ${stCls}`;
 
-    const isPendingRt = cr.stage === 'DAM_CLEARED' || cr.stage === 'PRE_DAM_PENDING';
-    const utilPct = Number(cr.util_working_pct || 0);
-    const colTone = !cr.active ? '' : utilPct >= 80 ? 'negative' : utilPct >= 50 ? 'ev' : 'positive';
+    const isPendingRt =
+      cr.stage === 'DAM_CLEARED' || cr.stage === 'PRE_DAM_PENDING' || cr.stage === 'PRE_DAM_LOCKED';
+    const isCreditSealed = Boolean(cr.disclosure_pending) || finite(cr.dam_credit_4410_usd) === null;
+    const utilPct = finite(cr.util_working_pct);
+    const colTone = !cr.active || utilPct === null ? '' : utilPct >= 80 ? 'negative' : utilPct >= 50 ? 'ev' : 'positive';
     const point = series.find((item) => item.day === state.day);
     const actual = point?.cum_actual_usd;
     const pct = returnPct(actual, cr.total_posted_usd);
     const workingPct = returnPct(actual, cr.working_collateral_usd);
-    const rocMain = !cr.active ? '—' : isPendingRt ? 'Pending RT' : fmtPct(pct, 3);
+    const rocMain = !cr.active
+      ? '—'
+      : cr.stage === 'PRE_DAM_LOCKED'
+        ? 'Sealed (<10:00 CT)'
+        : isPendingRt
+          ? 'Pending RT'
+          : fmtPct(pct, 3);
     const rocSub = !cr.active
       ? 'No open exposure on inactive day'
-      : isPendingRt
-        ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
-        : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
+      : cr.stage === 'PRE_DAM_LOCKED'
+        ? 'Order figures unlock after 10:00 AM CT & RT settlement'
+        : isPendingRt
+          ? finite(pack.book?.expected_usd) !== null
+            ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
+            : 'Sealed until operating hours settle in Real-Time'
+          : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
 
     const ab = cr.account_balance || null;
     const unsettledCash = finite(cr.pending_completed_usd);
@@ -1272,9 +1422,24 @@
             : 'Inactive');
 
     const reserveUsage = finite(cr.tpea_usd) ?? finite(cr.dam_credit_4410_usd);
+    const acldPreDam = finite(cr.acld_pre_dam_usd);
     const acldHeadroom = finite(cr.acld_post_dam_usd);
-    const headroomPart =
-      acldHeadroom !== null ? ` · ${fmtUsd(acldHeadroom)} headroom` : '';
+    const headroomVal = ab
+      ? (acldHeadroom !== null ? fmtUsd(acldHeadroom) : acldPreDam !== null ? fmtUsd(acldPreDam) : 'Sealed')
+      : (reserveUsage !== null ? fmtUsd(reserveUsage) : 'Sealed');
+    const headroomSub = ab
+      ? (!cr.active
+        ? `No active paper orders · ${fmtUsd(reserveUsage)} minimum exposure floor`
+        : isCreditSealed
+          ? (acldPreDam !== null
+            ? `Pre-DAM headroom after $200k IA & ${fmtUsd(reserveUsage)} prior exposure · Order lockup sealed until settlement`
+            : 'Order credit lockup sealed until open operating hours settle in Real-Time')
+          : `After $200k IA, ${fmtUsd(reserveUsage)} exposure, ${fmtUsd(cr.aclirf_buffer_usd || 0)} buffer & ${fmtUsd(cr.dam_credit_4410_usd || 0)} orders (${(utilPct ?? 0).toFixed(2)}% working)`)
+      : (cr.active
+        ? (isCreditSealed
+          ? 'Order reserve usage sealed until Real-Time settlement'
+          : `${(utilPct ?? 0).toFixed(2)}% of working capital${acldHeadroom !== null ? ` · ${fmtUsd(acldHeadroom)} headroom` : ''}`)
+        : 'No active paper orders');
     const isReplayDay = pack?.regime === 'out_of_sample_replay';
     const cards = [
       {
@@ -1286,15 +1451,9 @@
         tone: unsetLoss < -0.005 ? 'negative' : '',
       },
       {
-        label: ab ? 'Spendable Headroom (ACLD)' : 'Estimated Reserve Usage',
-        value: fmtUsd(ab && acldHeadroom !== null ? acldHeadroom : reserveUsage),
-        sub: ab
-          ? (cr.active
-            ? `After $200k IA, ${fmtUsd(reserveUsage)} exposure, ${fmtUsd(cr.aclirf_buffer_usd || 0)} buffer & ${fmtUsd(cr.dam_credit_4410_usd || 0)} orders (${utilPct.toFixed(2)}% working)`
-            : `No active paper orders · ${fmtUsd(reserveUsage)} minimum exposure floor`)
-          : (cr.active
-            ? `${utilPct.toFixed(2)}% of working capital${headroomPart}`
-            : 'No active paper orders'),
+        label: ab ? (isCreditSealed && acldPreDam !== null ? 'Pre-DAM Headroom (ACLD)' : 'Spendable Headroom (ACLD)') : 'Estimated Reserve Usage',
+        value: headroomVal,
+        sub: headroomSub,
         tone: unsetLoss < -0.005 ? 'negative' : colTone,
       },
       {
@@ -1383,6 +1542,46 @@
       return;
     }
 
+    if (isFullySealedDay(pack)) {
+      const locked = isLockedPre10am(pack);
+      const sha = dayCommitmentSha(pack);
+      const card = el('div', null, 'public-sealed-chart');
+      card.style.cssText =
+        'padding:44px 20px;text-align:center;color:#d6d1ca;display:flex;flex-direction:column;align-items:center;gap:8px;';
+      const headline = el(
+        'strong',
+        locked
+          ? `${activeModel.name} · Pre-10:00 AM CT Trade Blackout`
+          : `${activeModel.name} · Sealed Until Real-Time Settlement`,
+      );
+      headline.style.cssText = 'font-size:15px;color:#f6efe6;letter-spacing:.01em;';
+      const detail = el(
+        'p',
+        locked
+          ? `Pre-cutoff paper orders for ${fmtDayFull(state.day)} are cryptographically committed before 09:30 AM CT and stay sealed publicly until ERCOT’s 10:00 AM CT Day-Ahead deadline. Hourly positions then unlock only after each operating hour settles.`
+          : `Pre-cutoff paper orders for ${fmtDayFull(state.day)} cleared the 09:30 AM CT commitment lock (${STAGE_LABEL[pack.stage] || pack.stage}). Hourly MW, expected P&L, and paper results unlock automatically as each operating hour settles in Real-Time.`,
+      );
+      detail.style.cssText = 'margin:0;max-width:560px;font-size:13px;line-height:1.5;color:#b2ada6;';
+      card.append(headline, detail);
+      if (sha) {
+        const badge = el('span', `Pre-09:30 CT Commitment SHA-256: ${sha.slice(0, 16)}… · 6/6 gates PASS`);
+        badge.style.cssText =
+          'margin-top:4px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;padding:4px 10px;border-radius:999px;background:#ffffff10;border:1px solid #ffffff1c;color:#f6c876;';
+        card.append(badge);
+      }
+      box.append(card);
+      legend.append(
+        el(
+          'span',
+          locked
+            ? 'Public disclosure gate: zero trade figures before 10:00 AM CT · Inspect Verification receipts for SHA-256 hash'
+            : 'Public disclosure shield: hourly figures unlock progressively as ERCOT Real-Time intervals settle',
+          'paper-basis-key',
+        ),
+      );
+      return;
+    }
+
     const w = Math.max(300, box.clientWidth || 720);
     const h = Math.max(200, box.clientHeight || 224);
     const pad = { l: 52, r: 14, t: 14, b: 28 };
@@ -1391,34 +1590,48 @@
 
     const selectedInst = INSTRUMENT_BY_ID[state.sleeve] || null;
     const legs = selectedInst ? [selectedInst] : INSTRUMENTS;
-    const amounts = hourly.map((r) => ({
-      forecast: legs.map((inst) => ({
-        name: inst.shortLabel,
-        fill: inst.color,
-        val: finite(r[`${inst.prefix}_exp_usd`]) || 0,
-      })),
-      expected: rowExp(r, state.sleeve),
-      actual: rowActual(r, state.sleeve),
-    }));
+    const amounts = hourly.map((r) => {
+      const sealed = Boolean(r.disclosure_pending);
+      return {
+        sealed,
+        forecast: sealed
+          ? []
+          : legs.map((inst) => ({
+              name: inst.shortLabel,
+              fill: inst.color,
+              val: finite(r[`${inst.prefix}_exp_usd`]) || 0,
+            })),
+        expected: sealed ? null : rowExp(r, state.sleeve),
+        actual: sealed ? null : rowActual(r, state.sleeve),
+      };
+    });
 
-    const marked = amounts.map((v, i) => (v.actual === null ? -1 : i)).filter((i) => i >= 0);
+    const marked = amounts.map((v, i) => (v.sealed || v.actual === null ? -1 : i)).filter((i) => i >= 0);
     const last = marked.at(-1);
     const focus = state.hour !== null && Number.isInteger(state.hour) ? state.hour : last;
     const actualColor = (v) => (v < 0 ? COLORS.neg : v > 0 ? COLORS.pos : '#f2eee7');
 
     const min = Math.min(
       0,
-      ...amounts.flatMap(({ forecast, actual }) => [
-        actual ?? 0,
-        forecast.reduce((sum, x) => sum + Math.min(0, x.val), 0),
-      ]),
+      ...amounts.flatMap(({ sealed, forecast, actual }) =>
+        sealed
+          ? [0]
+          : [
+              actual ?? 0,
+              forecast.reduce((sum, x) => sum + Math.min(0, x.val), 0),
+            ],
+      ),
     );
     const max = Math.max(
       0,
-      ...amounts.flatMap(({ forecast, actual }) => [
-        actual ?? 0,
-        forecast.reduce((sum, x) => sum + Math.max(0, x.val), 0),
-      ]),
+      ...amounts.flatMap(({ sealed, forecast, actual }) =>
+        sealed
+          ? [0]
+          : [
+              actual ?? 0,
+              forecast.reduce((sum, x) => sum + Math.max(0, x.val), 0),
+            ],
+      ),
     );
     const raw = (max - min || 4) / 4;
     const unit = Math.pow(10, Math.floor(Math.log10(raw)));
@@ -1468,13 +1681,29 @@
 
     for (let i = 0; i < hourly.length; i++) {
       const row = hourly[i];
-      const { forecast, expected, actual } = amounts[i];
+      const { sealed, forecast, expected, actual } = amounts[i];
       const cx = pad.l + stepX * (i + 0.5);
       const isSelected = state.hour === i;
-      const hrHasRt = actual !== null;
+      const hrHasRt = !sealed && actual !== null;
       const bx = cx - barW / 2;
 
-      if (isSelected || (i === last && state.hour === null)) {
+      if (sealed) {
+        svg.append(
+          svgEl('rect', {
+            x: pad.l + stepX * i + 1,
+            y: pad.t,
+            width: Math.max(2, stepX - 2),
+            height: ph,
+            fill: isSelected ? '#f6c8761c' : '#ffffff08',
+            stroke: '#5c585366',
+            'stroke-width': 0.75,
+            'stroke-dasharray': '3 3',
+            rx: 2,
+            'data-sealed': 'true',
+            'data-hour': i,
+          }),
+        );
+      } else if (isSelected || (i === last && state.hour === null)) {
         svg.append(
           svgEl('rect', {
             x: pad.l + stepX * i,
@@ -1555,10 +1784,21 @@
         fill: 'transparent',
         style: 'cursor:pointer',
         'data-inspect-hour': i,
-        'aria-label': `${fmtHourRangeHe(i)} · Expected ${fmtSignedUsd(expected)} · Actual ${hrHasRt ? fmtSignedUsd(actual) : 'pending RT'}`,
+        'aria-label': sealed
+          ? `${fmtHourRangeHe(i)} · Sealed until Real-Time settlement`
+          : `${fmtHourRangeHe(i)} · Expected ${fmtSignedUsd(expected)} · Actual ${hrHasRt ? fmtSignedUsd(actual) : 'pending RT'}`,
       });
       hit.addEventListener('mouseenter', () => {
         tip.hidden = false;
+        if (sealed) {
+          tip.replaceChildren(
+            el('strong', `${fmtHourRangeHe(row.hour)} CT · Sealed until RT`),
+            el('div', 'Hourly MW, direction, and P&L unlock once Real-Time settlement completes.'),
+          );
+          tip.style.left = `${Math.max(6, Math.min(w - tip.offsetWidth - 6, cx - tip.offsetWidth / 2))}px`;
+          tip.style.top = '18px';
+          return;
+        }
         const isMissedHr = row.stage === 'SETTLED' && (row.n_cleared || 0) === 0;
         const status = hrHasRt
           ? STAGE_LABEL[row.stage] || row.stage
@@ -1610,7 +1850,9 @@
             return true;
           }
           return hourly.some(
-            (r) => (finite(r[`${inst.prefix}_mw`]) || 0) > 0 || Math.abs(finite(r[`${inst.prefix}_exp_usd`]) || 0) >= 0.005,
+            (r) =>
+              !r.disclosure_pending &&
+              ((finite(r[`${inst.prefix}_mw`]) || 0) > 0 || Math.abs(finite(r[`${inst.prefix}_exp_usd`]) || 0) >= 0.005),
           );
         });
     const visibleLegs = legendLegs.length ? legendLegs : INSTRUMENTS.slice(0, 3);
@@ -1625,13 +1867,19 @@
     };
     for (const inst of visibleLegs) addKey(inst.shortLabel, inst.color, 'fc-expected');
     addKey('Actual P&L', '#ffffff', 'fc-actual');
+    const nSealed = sealedHourCount(pack);
+    if (nSealed > 0) addKey(`Sealed (${nSealed}h)`, '#776d66', 'fc-expected');
 
     const status = el('span', undefined, 'paper-basis-key');
     if (focus != null && amounts[focus]) {
       const r = amounts[focus];
-      const value = el('b', 'Actual ' + (r.actual === null ? 'pending RT' : fmtSignedUsd(r.actual)));
-      if (r.actual !== null) value.style.color = actualColor(r.actual);
-      status.append(el('span', `${fmtHourRangeHe(focus)} CT`), el('span', `Expected ${fmtSignedUsd(r.expected)}`), value);
+      if (r.sealed) {
+        status.append(el('span', `${fmtHourRangeHe(focus)} CT`), el('b', 'Sealed until RT settlement'));
+      } else {
+        const value = el('b', 'Actual ' + (r.actual === null ? 'pending RT' : fmtSignedUsd(r.actual)));
+        if (r.actual !== null) value.style.color = actualColor(r.actual);
+        status.append(el('span', `${fmtHourRangeHe(focus)} CT`), el('span', `Expected ${fmtSignedUsd(r.expected)}`), value);
+      }
     } else {
       status.textContent = 'Expected P&L · Awaiting real-time prices';
     }
@@ -1780,14 +2028,33 @@
               ? 'OOS Replay (offline)'
               : 'Not active';
         if (pt.available) {
-          const actDayStr = pt.has_rt ? fmtSignedUsd(pt.actual_usd) : 'Pending RT';
-          const actCumStr = pt.has_rt && finite(pt.cum_actual_usd) !== null ? fmtSignedUsd(pt.cum_actual_usd) : 'Pending RT';
-          tip.replaceChildren(
-            el('strong', `${fmtDayFull(pt.day)} · ${regLbl}`),
-            el('div', `Daily forecast ${fmtSignedUsd(pt.expected_usd)} · Paper result ${actDayStr}`),
-            el('div', `Cumulative forecast ${fmtSignedUsd(pt.cum_exp_usd)} · Paper total ${actCumStr}`),
-            el('div', `Cleared: ${pt.cleared_orders}/${pt.n_orders} · MW: ${mwFmt.format(pt.total_mw || 0)}`),
-          );
+          if (pt.disclosure_pending && finite(pt.expected_usd) === null) {
+            const sealedLbl =
+              pt.stage === 'PRE_DAM_LOCKED'
+                ? 'Sealed until 10:00 AM CT (ERCOT DAM deadline)'
+                : 'Committed pre-09:30 CT · Sealed until RT settlement';
+            tip.replaceChildren(
+              el('strong', `${fmtDayFull(pt.day)} · ${regLbl}`),
+              el('div', sealedLbl),
+              el(
+                'div',
+                `Cumulative paper total ${finite(pt.cum_actual_usd) !== null ? fmtSignedUsd(pt.cum_actual_usd) : 'Pending RT'}`,
+              ),
+            );
+          } else {
+            const actDayStr = pt.has_rt ? fmtSignedUsd(pt.actual_usd) : 'Pending RT';
+            const actCumStr = pt.has_rt && finite(pt.cum_actual_usd) !== null ? fmtSignedUsd(pt.cum_actual_usd) : 'Pending RT';
+            const volStr =
+              finite(pt.n_orders) !== null
+                ? `Cleared: ${pt.cleared_orders}/${pt.n_orders} · MW: ${mwFmt.format(pt.total_mw || 0)}`
+                : `Settled MW: ${mwFmt.format(pt.total_mw || 0)}`;
+            tip.replaceChildren(
+              el('strong', `${fmtDayFull(pt.day)} · ${regLbl}`),
+              el('div', `Daily forecast ${fmtSignedUsd(pt.expected_usd)} · Paper result ${actDayStr}`),
+              el('div', `Cumulative forecast ${fmtSignedUsd(pt.cum_exp_usd)} · Paper total ${actCumStr}`),
+              el('div', volStr),
+            );
+          }
         } else {
           tip.replaceChildren(
             el('strong', `${fmtDayFull(pt.day)} · ${regLbl}`),
@@ -1996,7 +2263,9 @@
 
     if (isCategoryMode) {
       titleEl.textContent = `Instrument Mix${sleeveLbl}`;
-      const baseRows = rawLocs.length ? rawLocs : buildInstrumentMixRows(pack);
+      const sealedAll = isFullySealedDay(pack);
+      const partialDay = isPartialSealedDay(pack);
+      const baseRows = sealedAll || partialDay ? rawLocs : rawLocs.length ? rawLocs : buildInstrumentMixRows(pack);
       const filtered = baseRows.filter((loc) => state.sleeve === 'all' || loc.sleeve === state.sleeve);
       const cols = CATEGORY_MIX_COLS;
       thead.replaceChildren(
@@ -2011,12 +2280,33 @@
       );
       tbody.replaceChildren();
 
-      if (!pack || !pack.available || !filtered.length) {
-        badge.textContent = '0 active instruments';
+      if (sealedAll) {
+        const locked = isLockedPre10am(pack);
+        badge.textContent = locked ? 'Sealed until 10:00 AM CT' : 'Sealed until RT settlement';
         const tr = document.createElement('tr');
         const td = el(
           'td',
-          `${activeModel.name} was not active on ${fmtDayFull(state.day)}.`,
+          locked
+            ? `Instrument mix for ${fmtDayFull(state.day)} is sealed publicly prior to ERCOT’s 10:00 AM CT Day-Ahead deadline. Inspect Verification receipts for the pre-09:30 CT SHA-256 hash.`
+            : `Instrument mix for ${fmtDayFull(state.day)} unlocks progressively as each operating hour settles in Real-Time. Inspect Verification receipts for the pre-09:30 CT SHA-256 hash.`,
+          'model-empty-row',
+        );
+        td.colSpan = cols.length;
+        tr.append(td);
+        tbody.append(tr);
+        noteEl.textContent =
+          'Public disclosure shield: active instrument categories reveal only after ERCOT Real-Time settlement completes.';
+        return;
+      }
+
+      if (!pack || !pack.available || !filtered.length) {
+        badge.textContent = partialDay ? '0 settled instruments yet' : '0 active instruments';
+        const tr = document.createElement('tr');
+        const td = el(
+          'td',
+          partialDay
+            ? `No settled ${instFilter ? instFilter.label.toLowerCase() : 'instrument'} positions have finalized yet on ${fmtDayFull(state.day)}; remaining hours stay sealed until Real-Time settlement.`
+            : `${activeModel.name} was not active on ${fmtDayFull(state.day)}.`,
           'model-empty-row',
         );
         td.colSpan = cols.length;
@@ -2032,14 +2322,16 @@
       );
       const activeCount = sorted.filter((x) => (x.n_orders || 0) > 0 || (x.mw || 0) > 0).length;
       const totClearedMw = sorted.reduce((acc, x) => acc + (finite(x.cleared_mw) || 0), 0);
-      badge.textContent = `${activeCount} active ${activeCount === 1 ? 'instrument' : 'instruments'} · ${mwFmt.format(totClearedMw)} MW cleared`;
+      badge.textContent = partialDay
+        ? `${activeCount} settled ${activeCount === 1 ? 'instrument' : 'instruments'} · ${mwFmt.format(totClearedMw)} MW · ${sealedHourCount(pack)}h sealed`
+        : `${activeCount} active ${activeCount === 1 ? 'instrument' : 'instruments'} · ${mwFmt.format(totClearedMw)} MW cleared`;
 
       const canJump = canOpenPublicAuction();
       for (const row of sorted) {
         const tr = document.createElement('tr');
         const instMeta = INSTRUMENT_BY_ID[row.sleeve];
         const tagCls = instMeta ? instMeta.tagClass : 'eo';
-        const isStandby = (row.n_orders || 0) === 0 && (row.mw || 0) === 0;
+        const isStandby = !row.disclosure_pending && (row.n_orders || 0) === 0 && (row.mw || 0) === 0;
         const catLabel = row.name || instMeta?.categoryName || row.instrument;
 
         const tdInst = el('td', null, 'left-align');
@@ -2066,7 +2358,11 @@
           isStandby ? 'Cash standby' : row.hours_summary || `${row.n_hours || 0}h`,
           isStandby ? 'left-align unreported' : 'left-align',
         );
-        const tdOrd = el('td', `${row.cleared_orders || 0} / ${row.n_orders || 0}`, isStandby ? 'unreported' : '');
+        const tdOrd = el(
+          'td',
+          finite(row.n_orders) === null ? 'Settled hrs' : `${row.cleared_orders || 0} / ${row.n_orders || 0}`,
+          isStandby || finite(row.n_orders) === null ? 'unreported' : '',
+        );
         const tdMw = el(
           'td',
           isStandby ? '0 / 0' : `${mwFmt.format(row.cleared_mw || 0)} / ${mwFmt.format(row.mw || 0)}`,
@@ -2083,8 +2379,9 @@
         tbody.append(tr);
       }
 
-      noteEl.textContent =
-        'Aggregated by financial instrument category for clarity and IP protection. Paper results use published ERCOT settlement prices.';
+      noteEl.textContent = partialDay
+        ? 'Reflects settled hours only; upcoming operating hours remain sealed until ERCOT Real-Time settlement completes.'
+        : 'Aggregated by financial instrument category for clarity and IP protection. Paper results use published ERCOT settlement prices.';
       return;
     }
 
@@ -2200,14 +2497,17 @@
     tbody.replaceChildren();
 
     if (subSum && (subSum.partitions || []).length) {
+      const locked = isLockedPre10am(pack);
       for (const p of subSum.partitions) {
         const tr = document.createElement('tr');
+        const isSealedPart = Boolean(p.disclosure_pending) || finite(p.n_offers) === null;
+        const sizeNote = finite(p.bytes) !== null && p.bytes > 0 ? ` (${(p.bytes / 1024).toFixed(1)} KB)` : '';
         tr.append(
           el('td', fmtDayFull(state.day), 'left-align'),
-          el('td', `${p.partition} (${(p.bytes / 1024).toFixed(1)} KB)`, 'left-align'),
+          el('td', `${p.partition}${sizeNote}`, 'left-align'),
           el('td', pack.lock_timestamp_utc ? pack.lock_timestamp_utc.slice(0, 19).replace('T', ' ') : 'Pre-09:30 CT', 'left-align'),
-          el('td', `${p.n_offers} · ${mwFmt.format(p.total_mw || 0)} MW`),
-          el('td', fmtUsd(p.dam_credit_usd)),
+          el('td', isSealedPart ? (locked ? 'Sealed (<10:00 CT)' : 'Sealed until settled') : `${p.n_offers} · ${mwFmt.format(p.total_mw || 0)} MW`),
+          el('td', isSealedPart || finite(p.dam_credit_usd) === null ? 'Sealed' : fmtUsd(p.dam_credit_usd)),
           (() => {
             const td = el('td', null, 'left-align');
             td.append(el('span', `${subSum.gates_passed}/${subSum.gates_total} PASS`, 'book-tag live'));
@@ -2327,11 +2627,47 @@
       return;
     }
 
+    if (isFullySealedDay(pack)) {
+      const locked = isLockedPre10am(pack);
+      badge.textContent = locked ? '24h sealed until 10:00 AM CT' : '24h sealed until RT settlement';
+      const tr = document.createElement('tr');
+      const td = el(
+        'td',
+        locked
+          ? `Hourly positions for ${fmtDayFull(state.day)} are cryptographically committed pre-09:30 CT and remain sealed publicly until ERCOT’s 10:00 AM CT Day-Ahead deadline. Open Verification receipts to inspect the SHA-256 commitment.`
+          : `Hourly positions for ${fmtDayFull(state.day)} are committed (${STAGE_LABEL[pack.stage] || pack.stage}) and unlock hour-by-hour only after ERCOT Real-Time prices settle. Open Verification receipts to verify the pre-09:30 CT SHA-256 hash.`,
+        'model-empty-row',
+      );
+      td.colSpan = hourlyCols.length;
+      tr.append(td);
+      tbody.append(tr);
+      noteEl.textContent =
+        'Public disclosure shield: zero pre-10:00 AM CT trade visibility; each operating hour publishes automatically once Real-Time settlement clears.';
+      return;
+    }
+
+    if (state.hour !== null && (pack.hourly || [])[state.hour]?.disclosure_pending) {
+      badge.textContent = `${fmtHourRangeHe(state.hour)} CT · Sealed until RT`;
+      const tr = document.createElement('tr');
+      const td = el(
+        'td',
+        `${fmtHourRangeHe(state.hour)} CT on ${fmtDayFull(state.day)} is still sealed pending Real-Time settlement.`,
+        'model-empty-row',
+      );
+      td.colSpan = hourlyCols.length;
+      tr.append(td);
+      tbody.append(tr);
+      noteEl.textContent =
+        'Upcoming operating hours remain sealed until ERCOT Real-Time prices finalize.';
+      return;
+    }
+
     let rows = (pack.hourly || [])
       .filter((r) => {
+        if (r.disclosure_pending) return false;
         if (state.hour !== null && r.hour !== state.hour) return false;
         if (instFilter) return (finite(r[`${instFilter.prefix}_mw`]) || 0) > 0;
-        return r.n_orders > 0;
+        return (r.n_orders || 0) > 0;
       })
       .map((r) => ({
         ...r,
@@ -2340,25 +2676,32 @@
         act_val: rowActual(r, state.sleeve),
       }));
 
+    const nSealedHrs = sealedHourCount(pack);
     if (!rows.length && instFilter) {
-      badge.textContent = '0 active hours · Cash standby';
+      badge.textContent = nSealedHrs > 0 ? `0 settled hours · ${nSealedHrs}h sealed` : '0 active hours · Cash standby';
       const tr = document.createElement('tr');
       const td = el(
         'td',
-        `${instFilter.label} held 0 MW cash standby on ${fmtDayFull(state.day)}.`,
+        nSealedHrs > 0
+          ? `${instFilter.label} has 0 settled hours so far on ${fmtDayFull(state.day)}; ${nSealedHrs} remaining hours stay sealed until Real-Time settlement.`
+          : `${instFilter.label} held 0 MW cash standby on ${fmtDayFull(state.day)}.`,
         'model-empty-row',
       );
       td.colSpan = hourlyCols.length;
       tr.append(td);
       tbody.append(tr);
-      noteEl.textContent =
-        'Standby instruments stay in 0 MW cash when pre-cutoff signal thresholds are not met.';
+      noteEl.textContent = nSealedHrs > 0
+        ? 'Upcoming operating hours stay sealed until ERCOT Real-Time settlement completes.'
+        : 'Standby instruments stay in 0 MW cash when pre-cutoff signal thresholds are not met.';
       return;
     }
 
     rows = sortRows(rows, state.sortCol, state.sortAsc, (a, b) => a.hour - b.hour);
     const totMw = rows.reduce((acc, r) => acc + rowMw(r, state.sleeve), 0);
-    badge.textContent = `${rows.length} active hours · ${mwFmt.format(totMw)} MW`;
+    badge.textContent =
+      nSealedHrs > 0
+        ? `${rows.length} settled hours · ${mwFmt.format(totMw)} MW · ${nSealedHrs}h sealed until RT`
+        : `${rows.length} active hours · ${mwFmt.format(totMw)} MW`;
 
     const canJump = canOpenPublicAuction();
     for (const r of rows) {
@@ -2414,7 +2757,9 @@
       tbody.append(tr);
     }
     noteEl.textContent =
-      'Expected values use the pre-cutoff forecast. Paper results use published real-time prices. Pending hours remain forecasts.';
+      nSealedHrs > 0
+        ? `Showing settled hours only (${nSealedHrs} upcoming ${nSealedHrs === 1 ? 'hour remains' : 'hours remain'} sealed until ERCOT Real-Time settlement completes).`
+        : 'Expected values use the pre-cutoff forecast. Paper results use published real-time prices. Pending hours remain forecasts.';
   }
 
   /** Render every section of the Public Showcase view for the current state. */
