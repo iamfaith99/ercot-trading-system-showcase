@@ -108,8 +108,44 @@
   window.addEventListener('hashchange', navigate);
   function rebuildPointSelect() {
     const prev = point.value;
-    point.replaceChildren(new Option(`All ${points.length} locations`, ''), ...points.map((p) => new Option(p.name, p.code)));
+    const hubs = points.filter((p) => p.kind === 'hub');
+    const zones = points.filter((p) => p.kind === 'load_zone');
+    const coreNodes = points.filter((p) => p.kind === 'resource_node' && p.cohort !== 'V16B_ORTHO_44');
+    const orthoNodes = points.filter((p) => p.kind === 'resource_node' && p.cohort === 'V16B_ORTHO_44');
+    const frag = document.createDocumentFragment();
+    frag.append(new Option(`All ${points.length} locations`, ''));
+    const addGroup = (label, list) => {
+      if (!list.length) return;
+      const og = document.createElement('optgroup');
+      og.label = `${label} (${list.length})`;
+      for (const p of list) og.append(new Option(p.name, p.code));
+      frag.append(og);
+    };
+    if (orthoNodes.length) {
+      addGroup('Trading Hubs', hubs);
+      addGroup('Load Zones', zones);
+      addGroup('Core & v6 Resource Nodes', coreNodes);
+      addGroup('v1.6b Orthogonal Nodes', orthoNodes);
+    } else {
+      for (const p of points) frag.append(new Option(p.name, p.code));
+    }
+    point.replaceChildren(frag);
     if (prev && points.some((p) => p.code === prev)) point.value = prev;
+  }
+  function ensureV16bGroupChip() {
+    const grpEl = el('groups');
+    if (!grpEl || grpEl.querySelector('[data-group="v16b"]')) return;
+    const nV16b = points.filter((p) => p.cohort === 'V16B_ORTHO_44').length;
+    if (!nV16b) return;
+    const btn = document.createElement('button');
+    btn.dataset.group = 'v16b';
+    btn.setAttribute('aria-pressed', String(group === 'v16b'));
+    btn.textContent = `v1.6b (${nV16b})`;
+    btn.onclick = () => {
+      group = 'v16b';
+      render();
+    };
+    grpEl.append(btn);
   }
   rebuildPointSelect();
   async function loadExtraMeta() {
@@ -130,6 +166,7 @@
       }
       if (added) {
         rebuildPointSelect();
+        ensureV16bGroupChip();
         render();
       }
     } catch {
@@ -201,7 +238,7 @@
     };
   }
   // A native ZIP edition supersedes the warehouse extract for the same product and day.
-  // On Private Desk, merge the 7 newly admitted Resource Nodes (26 admitted nodes total).
+  // On Private Desk, merge all 51 admitted extra settlement points (70 admitted nodes total).
   function combine() {
     const merged = {};
     const allDays = new Set([...Object.keys(history || {}), ...Object.keys(live?.days || {})]);
@@ -956,7 +993,9 @@
     const day = data.days[date.value] || {},
       slots = [...new Set(Object.values(day).flatMap((r) => r.hours))].sort();
     const selected = points.filter((p) =>
-      point.value ? p.code === point.value : group === 'all' || p.kind === group,
+      point.value
+        ? p.code === point.value
+        : group === 'all' || (group === 'v16b' ? p.cohort === 'V16B_ORTHO_44' : p.kind === group),
     );
     const keep = (pairedView && rt.follow && lastRT(slots, selected)) || hour.value || '18';
     hour.replaceChildren(...slots.map((h) => new Option(hourLabel(h), h)));
@@ -968,6 +1007,7 @@
       hub: 'All hubs',
       load_zone: 'All load zones',
       resource_node: 'All nodes',
+      v16b: `All ${points.filter((p) => p.cohort === 'V16B_ORTHO_44').length} v1.6b nodes`,
     }[group];
     switchGroup(document.querySelectorAll('[data-group]'), 'group', group);
     switchGroup(document.querySelectorAll('[data-series]'), 'series', viewSeries);
