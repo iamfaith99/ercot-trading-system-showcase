@@ -1,7 +1,3 @@
-/* CFTC Electricity Disaggregated COT & 3-Year Speculative Sentiment Index.
-   Matches the institutional ERCOT Trading System palette in both Dark and Light themes.
-   Runs cleanly on both the private desk (:8877 via data-api-url) and the public static site
-   (via bundled window.ERCOT_CFTC_COT_DATA, with internal research controls omitted). */
 (() => {
   'use strict';
 
