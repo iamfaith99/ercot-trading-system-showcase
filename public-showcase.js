@@ -1045,43 +1045,145 @@
     foot.append(r2);
   }
 
-  /** Render the optional public settlement schedule strip inside the Account & Capital grid. */
+  /** Map sanitized public cash-leg status codes to plain-English labels and tone classes. */
+  function publicSettlementBadge(code) {
+    const map = {
+      CLEARED: ['Cleared', 'cleared'],
+      INVOICED: ['Invoiced', 'invoiced'],
+      INVOICED_THU: ['Weekly invoice', 'invoiced'],
+      RTMIS_POSTED: ['RTMIS posted', 'invoiced'],
+      IN_TRANSIT: ['In transit', 'transit'],
+      DAM_CLEARED: ['DAM cleared', 'transit'],
+      PRE_RTMIS: ['Awaiting OD+5', 'transit'],
+      INTRADAY: ['Intraday', 'transit'],
+      AWAITING_DELIVERY: ['Awaiting delivery', ''],
+      PENDING_DAM: ['Pre-auction', ''],
+      PRE_DAM: ['Pre-auction', ''],
+    };
+    return map[code] || [String(code || 'Pending'), ''];
+  }
+
+  /** Render the public ERCOT §9 settlement schedule strip plus optional open cash-in-transit pipeline. */
   function drawStatementDates(grid, cr) {
     const dates = cr.statement_schedule;
-    if (!cr.active || !dates?.da || !dates?.rt) return;
+    const ab = cr.account_balance || null;
+    if ((!cr.active && !(ab && (ab.open_settlement_queue || []).length)) || !dates?.da || !dates?.rt) return;
     const panel = el('div', null, 'settlement-strip');
     const table = el('table', null, 'settlement-table');
     const heading = el('caption', `Settlement schedule · ${fmtDayShort(cr.day)} delivery`);
     const head = el('thead');
     const labels = el('tr');
-    for (const name of ['Market', 'Statement', 'If payable', 'If receivable']) {
+    for (const name of ['Market', 'Statement / Invoice', 'If payable (pay-in)', 'If receivable (payout)']) {
       const th = el('th', name);
       th.scope = 'col';
       labels.append(th);
     }
     head.append(labels);
     const body = el('tbody');
-    for (const [name, leg] of [
-      ['Day-ahead', dates.da],
-      ['Initial RT', dates.rt],
-    ]) {
+    const rows = [
+      ['Day-ahead (§9.2)', dates.da.post, dates.da.payable, dates.da.receivable],
+      ['Initial RT (§9.5.4)', dates.rt.post, dates.rt.payable, dates.rt.receivable],
+    ];
+    if (dates.rt_invoice && dates.rt_invoice.issue) {
+      rows.push([
+        'Weekly RTM invoice (§9.6)',
+        dates.rt_invoice.issue,
+        dates.rt_invoice.payable,
+        dates.rt_invoice.receivable,
+      ]);
+    }
+    for (const [name, d1, d2, d3] of rows) {
       const tr = el('tr');
       const th = el('th', name);
       th.scope = 'row';
       tr.append(th);
-      for (const field of ['post', 'payable', 'receivable']) {
+      for (const iso of [d1, d2, d3]) {
         const cell = el('td');
-        const time = el('time', fmtDayShort(leg[field]));
-        time.dateTime = leg[field];
-        time.title = fmtDayFull(leg[field]);
+        const time = el('time', fmtDayShort(iso));
+        time.dateTime = iso;
+        time.title = fmtDayFull(iso);
         cell.append(time);
         tr.append(cell);
       }
       body.append(tr);
     }
     table.append(heading, head, body);
-    const detail = el('p', 'Payment dates depend on the net invoice. All amounts are simulated.');
+    const detail = el(
+      'p',
+      'DAM settles daily (OD+2 business days → +2/3 bank business days). Initial RT posts OD+5 (min 3 business days) and batches onto Thursday weekly invoices. Unsettled losses reduce spendable headroom immediately while unsettled profits clear after OD+5 settlement. Final (OD+55) and True-Up (OD+180) reflect metered adjustments. All amounts are simulated.',
+    );
     panel.append(table, detail);
+
+    const queue = ab && Array.isArray(ab.open_settlement_queue) ? ab.open_settlement_queue : [];
+    if (queue.length > 0) {
+      const det = document.createElement('details');
+      det.className = 'settlement-pipeline';
+      const sum = document.createElement('summary');
+      const left = el(
+        'span',
+        `Cash & settlement pipeline · ${queue.length} open delivery ${queue.length === 1 ? 'day' : 'days'}`,
+      );
+      const transitVal = finite(ab.cash_in_transit_usd) ?? 0;
+      const damT = finite(ab.dam_in_transit_usd) ?? 0;
+      const rtmT = (finite(ab.rtm_invoiced_pending_usd) ?? 0) + (finite(ab.rtm_pre_rtmis_usd) ?? 0);
+      const intraT = finite(ab.intraday_unsettled_usd) ?? 0;
+      const parts = [
+        `In transit ${fmtSignedUsd(transitVal)}`,
+        `DAM ${fmtSignedUsd(damT)}`,
+        `RTM ${fmtSignedUsd(rtmT)}`,
+      ];
+      if (Math.abs(intraT) >= 0.01) parts.push(`Intraday ${fmtSignedUsd(intraT)}`);
+      sum.append(left, el('span', parts.join(' · '), 'settlement-pipeline-meta'));
+      det.append(sum);
+
+      const wrap = el('div', null, 'settlement-pipeline-wrap');
+      const ptbl = el('table', null, 'settlement-pipeline-table');
+      const phead = el('thead');
+      const phr = el('tr');
+      for (const col of ['Delivery Day', 'DAM Leg', 'DAM Cash', 'RTM Leg', 'Initial RT (OD+5)', 'Thu Inv → Cash', 'Net P&L', 'Order Lockup']) {
+        const th = el('th', col);
+        th.scope = 'col';
+        phr.append(th);
+      }
+      phead.append(phr);
+      const pbody = el('tbody');
+      for (const item of queue) {
+        const tr = el('tr');
+        tr.append(el('th', fmtDayShort(item.operating_day)));
+
+        const tdDam = document.createElement('td');
+        tdDam.append(document.createTextNode(finite(item.da_cashflow_usd) !== null ? fmtSignedUsd(item.da_cashflow_usd) : '—'));
+        const [daLbl, daCls] = publicSettlementBadge(item.da_status);
+        tdDam.append(el('span', daLbl, `settle-pill ${daCls}`.trim()));
+        tr.append(tdDam);
+
+        tr.append(el('td', item.da_cash_date ? fmtDayShort(item.da_cash_date) : '—'));
+
+        const tdRt = document.createElement('td');
+        tdRt.append(document.createTextNode(finite(item.rt_cashflow_usd) !== null ? fmtSignedUsd(item.rt_cashflow_usd) : '—'));
+        const [rtLbl, rtCls] = publicSettlementBadge(item.rt_status);
+        tdRt.append(el('span', rtLbl, `settle-pill ${rtCls}`.trim()));
+        tr.append(tdRt);
+
+        tr.append(el('td', item.rtmis_post_date ? fmtDayShort(item.rtmis_post_date) : '—'));
+        tr.append(
+          el(
+            'td',
+            item.rt_invoice_date && item.rt_cash_date
+              ? `${fmtDayShort(item.rt_invoice_date)} → ${fmtDayShort(item.rt_cash_date)}`
+              : '—',
+          ),
+        );
+        const netCls = finite(item.net_pnl_usd) !== null ? toneClass(item.net_pnl_usd) : '';
+        tr.append(el('td', finite(item.net_pnl_usd) !== null ? fmtSignedUsd(item.net_pnl_usd) : '—', netCls));
+        tr.append(el('td', finite(item.credit_lockup_usd) > 0 ? fmtUsd(item.credit_lockup_usd) : '$0.00'));
+        pbody.append(tr);
+      }
+      ptbl.append(phead, pbody);
+      wrap.append(ptbl);
+      det.append(wrap);
+      panel.append(det);
+    }
     grid.append(panel);
   }
 
@@ -1143,39 +1245,57 @@
         ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
         : `${fmtPct(workingPct, 3)} on working capital${cr.stage === 'INTRADAY_LIVE' ? ' · Partial RT' : ''}`;
 
+    const ab = cr.account_balance || null;
     const unsettledCash = finite(cr.pending_completed_usd);
     const cash = finite(cr.modeled_cash_through_day_usd);
-    const baseAccount = finite(cr.tcl_usd) ?? finite(cr.total_posted_usd) ?? 500000;
+    const baseAccount = finite(ab && ab.posted_cash_balance_usd) ?? finite(cr.tcl_usd) ?? finite(cr.total_posted_usd) ?? 500000;
     const iaAmount = finite(cr.independent_amount_usd) ?? 200000;
-    const workingNow = Math.max(0, baseAccount - iaAmount);
+    const workingNow = finite(cr.working_collateral_usd) ?? Math.max(0, baseAccount - iaAmount);
     const count = cr.pending_complete_days;
-    const lagDetail =
-      unsettledCash !== null && count > 0
+    const unsetLoss = finite(ab && ab.unsettled_loss_haircut_usd) ?? 0;
+    const unsetGain = finite(ab && ab.unsettled_locked_gain_usd) ?? 0;
+    const asymNote = ab
+      ? (unsetLoss < -0.005
+        ? `${fmtSignedUsd(unsetLoss)} unsettled loss deducted now`
+        : unsetGain > 0.005
+          ? `+${fmtUsd(unsetGain)} unsettled profit awaiting OD+5`
+          : 'No unsettled balance')
+      : null;
+    const lagDetail = ab
+      ? `MTM ${fmtUsd(ab.mtm_equity_usd)} · OD+5 settled ${fmtUsd(ab.settled_equity_od5_usd)} · ${asymNote}`
+      : (unsettledCash !== null && count > 0
         ? `${fmtSignedUsd(unsettledCash)} pending from ${count} delivery ${count === 1 ? 'day' : 'days'}`
         : cash !== null && Math.abs(cash) >= 0.01
           ? `${fmtSignedUsd(cash)} modeled cash`
           : cr.active
             ? 'No completed cash flow'
-            : 'Inactive';
+            : 'Inactive');
 
     const reserveUsage = finite(cr.tpea_usd) ?? finite(cr.dam_credit_4410_usd);
+    const acldHeadroom = finite(cr.acld_post_dam_usd);
     const headroomPart =
-      finite(cr.acld_post_dam_usd) !== null ? ` · ${fmtUsd(cr.acld_post_dam_usd)} headroom` : '';
+      acldHeadroom !== null ? ` · ${fmtUsd(acldHeadroom)} headroom` : '';
     const isReplayDay = pack?.regime === 'out_of_sample_replay';
     const cards = [
       {
-        label: '$500,000 Modeled Account',
+        label: ab ? 'Modeled Cash Balance (§9)' : '$500,000 Modeled Account',
         value: fmtUsd(baseAccount),
-        sub: `${fmtUsd(iaAmount)} reserve base · ${fmtUsd(workingNow)} working · ${lagDetail}`,
-        tone: '',
+        sub: ab
+          ? lagDetail
+          : `${fmtUsd(iaAmount)} reserve base · ${fmtUsd(workingNow)} working · ${lagDetail}`,
+        tone: unsetLoss < -0.005 ? 'negative' : '',
       },
       {
-        label: 'Estimated Reserve Usage',
-        value: fmtUsd(reserveUsage),
-        sub: cr.active
-          ? `${utilPct.toFixed(2)}% of working capital${headroomPart}`
-          : 'No active paper orders',
-        tone: colTone,
+        label: ab ? 'Spendable Headroom (ACLD)' : 'Estimated Reserve Usage',
+        value: fmtUsd(ab && acldHeadroom !== null ? acldHeadroom : reserveUsage),
+        sub: ab
+          ? (cr.active
+            ? `After $200k IA, ${fmtUsd(reserveUsage)} exposure, ${fmtUsd(cr.aclirf_buffer_usd || 0)} buffer & ${fmtUsd(cr.dam_credit_4410_usd || 0)} orders (${utilPct.toFixed(2)}% working)`
+            : `No active paper orders · ${fmtUsd(reserveUsage)} minimum exposure floor`)
+          : (cr.active
+            ? `${utilPct.toFixed(2)}% of working capital${headroomPart}`
+            : 'No active paper orders'),
+        tone: unsetLoss < -0.005 ? 'negative' : colTone,
       },
       {
         label: isPendingRt

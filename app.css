@@ -3276,9 +3276,87 @@ button, .input-icon, .date-box, .model-watch-card {
   margin: 8px 0 0;
   line-height: 1.45;
 }
+.settlement-pipeline {
+  margin-top: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--subtle);
+  padding: 6px 10px;
+}
+.settlement-pipeline > summary {
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink);
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px 8px;
+}
+.settlement-pipeline > summary::-webkit-details-marker { display: none; }
+.settlement-pipeline > summary::before {
+  content: '▸';
+  display: inline-block;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+.settlement-pipeline[open] > summary::before { transform: rotate(90deg); }
+.settlement-pipeline-meta {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.settlement-pipeline-wrap {
+  margin-top: 8px;
+  overflow-x: auto;
+  max-width: 100%;
+}
+.settlement-pipeline-table {
+  border-collapse: collapse;
+  width: 100%;
+  min-width: 540px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.settlement-pipeline-table :is(th, td) {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  color: var(--ink);
+}
+.settlement-pipeline-table th:first-child, .settlement-pipeline-table td:first-child { text-align: left; }
+.settlement-pipeline-table thead th {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.settlement-pipeline-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.settle-pill {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 620;
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 5px;
+  vertical-align: middle;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.settle-pill.cleared { color: var(--buy); border-color: color-mix(in srgb, var(--buy) 35%, transparent); }
+.settle-pill.invoiced { color: #d99326; border-color: #d9932655; }
+.settle-pill.transit { color: var(--ink); }
+.settle-pill.loss { color: var(--sell); border-color: color-mix(in srgb, var(--sell) 40%, transparent); }
+.submit-chip.warn { border-color: #d9932655; color: #d99326; }
+.submit-chip.loss { border-color: color-mix(in srgb, var(--sell) 45%, transparent); color: var(--sell); }
 @media (max-width: 500px) {
   .settlement-strip .settlement-table { font-size: 11px; }
-  .settlement-strip .settlement-table thead th { font-size: 10px; }}
+  .settlement-strip .settlement-table thead th { font-size: 10px; }
+  .settlement-pipeline { padding: 6px 8px; }}
 
 .book-tag.warn { background: #e09b3526; color: #d99326; }
 .book-tag.danger { background: #e1465826; color: var(--sell); }
