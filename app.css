@@ -4920,3 +4920,38 @@ button, .input-icon, .date-box, .model-watch-card {
     font-size: 11.5px;
     white-space: nowrap;
   }}
+
+.public-showcase .inst-jump-btn {
+  max-width: 100%;
+}
+.public-showcase .inst-jump-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.public-showcase .inst-jump-btn strong {
+  font-weight: 630;
+  color: inherit;
+}
+.public-showcase .inst-jump-btn .inst-jump-arrow {
+  opacity: 0.85;
+}
+.public-showcase .inst-jump-btn.inst-jump-cat {
+  gap: 6px;
+  padding: 3px 7px;
+  margin: -3px -7px;
+}
+.public-showcase .inst-jump-btn.inst-jump-cat:hover .book-tag {
+  border-color: var(--rt-color-edge);
+}
+.public-showcase .auction-table .active-hour .inst-jump-btn {
+  color: var(--accent);
+}
+.public-showcase .auction-table .active-hour .inst-jump-btn:hover {
+  color: var(--rt-color);
+}
+:root:not([data-theme='dark']) .public-showcase .inst-jump-btn:hover {
+  color: #0369a1;
+  background: #e0f2fe;
+  border-color: #7dd3fc;
+}

@@ -121,6 +121,9 @@
     NOT_STARTED: 'Not active',
   });
 
+  // ERCOT Ancillary Service product codes open Hourly Auction across all locations rather than a single node.
+  const AS_PRODUCTS = Object.freeze(new Set(['RRS', 'NSPIN', 'ECRS', 'REGUP', 'REGDN']));
+
   const num2 = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const intFmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
   const mwFmt = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 1 });
@@ -1705,6 +1708,104 @@
     }
   }
 
+  /**
+   * Return true only on the multi-tab Public Site where Hourly Auction (`#auction-view`) is present.
+   * Remains false in standalone `ERCOT_Model_Showcase.html`, which omits `#auction-view` and stays plain text.
+   */
+  function canOpenPublicAuction() {
+    return (
+      Boolean(window.ERCOT_PUBLIC_SITE) &&
+      (typeof window.ERCOT_OPEN_AUCTION === 'function' || Boolean($('auction-view')))
+    );
+  }
+
+  /**
+   * Jump from the Public Trading System tab to the Public Hourly Auction tab (`#auction`)
+   * in `DA vs RT` compare mode at the requested operating date, settlement point, and delivery hour.
+   */
+  function openInPublicAuction({ day, point = '', hour = null, series = 'compare' } = {}) {
+    if (!window.ERCOT_PUBLIC_SITE) return;
+    const targetDay = day || state.day || '';
+    const cleanPoint = point ? String(point).trim() : '';
+    const cleanHour =
+      hour !== null && hour !== undefined && hour !== '' && Number.isFinite(Number(hour))
+        ? Math.floor(Number(hour))
+        : null;
+    if (typeof window.ERCOT_OPEN_AUCTION === 'function') {
+      window.ERCOT_OPEN_AUCTION({
+        day: targetDay,
+        point: cleanPoint,
+        hour: cleanHour,
+        series: series || 'compare',
+      });
+      return;
+    }
+    const params = new URLSearchParams();
+    if (targetDay) params.set('day', targetDay);
+    if (cleanPoint) params.set('point', cleanPoint);
+    if (cleanHour !== null && cleanHour >= 0 && cleanHour <= 23) {
+      params.set('hour', String(cleanHour + 1).padStart(2, '0'));
+    }
+    params.set('series', series || 'compare');
+    location.hash = `#auction?${params.toString()}`;
+  }
+
+  /**
+   * Resolve the 0-indexed delivery hour (`0..23`) for a location or category click-through.
+   * Prefers the active hour filter, then the first `HE XX` in `hours_summary`, then the first active
+   * hour for that instrument (or the day's book) in `pack.hourly`.
+   */
+  function resolveFirstActiveHour(row, pack) {
+    if (state.hour !== null && Number.isInteger(state.hour) && state.hour >= 0 && state.hour <= 23) {
+      return state.hour;
+    }
+    const summaryText = String(row?.hours_summary || '');
+    const heMatch = /\bHE\s*(\d{1,2})\b/i.exec(summaryText);
+    if (heMatch) {
+      const heNum = parseInt(heMatch[1], 10);
+      if (heNum >= 1 && heNum <= 24) return heNum - 1;
+    }
+    const hourly = (pack && Array.isArray(pack.hourly) && pack.hourly) || [];
+    const inst = row?.sleeve ? INSTRUMENT_BY_ID[row.sleeve] : null;
+    if (inst) {
+      const firstInst = hourly.find((h) => (finite(h[`${inst.prefix}_mw`]) || 0) > 0);
+      if (firstInst && Number.isInteger(firstInst.hour)) return firstInst.hour;
+    }
+    const firstAny = hourly.find((h) => (h.n_orders || 0) > 0);
+    return firstAny && Number.isInteger(firstAny.hour) ? firstAny.hour : null;
+  }
+
+  /** Build a clickable `.inst-jump-btn` button for Public Trading System -> Hourly Auction drill-downs. */
+  function makeAuctionJumpButton({ day, point = '', hour = null, title, labelNode, codeText = '', extraClass = '' }) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = extraClass ? `inst-jump-btn ${extraClass}` : 'inst-jump-btn';
+    btn.dataset.day = day || '';
+    btn.dataset.point = point || '';
+    if (hour !== null && hour !== undefined && Number.isInteger(hour)) {
+      btn.dataset.hour = String(hour);
+    }
+    btn.title = title;
+
+    const arrow = el('span', '↗', 'inst-jump-arrow');
+    arrow.setAttribute('aria-hidden', 'true');
+
+    if (codeText) {
+      const wrap = document.createElement('span');
+      const topLine = el('span', null, 'inst-jump-top');
+      topLine.append(labelNode, document.createTextNode(' '), arrow);
+      wrap.append(topLine, el('small', codeText));
+      btn.append(wrap);
+    } else {
+      btn.append(labelNode, arrow);
+    }
+
+    btn.addEventListener('click', () => {
+      openInPublicAuction({ day, point, hour, series: 'compare' });
+    });
+    return btn;
+  }
+
   // --- Bottom detail tables (Hourly breakdown / Instrument mix / Verification receipts) ---
 
   const LOCATION_COLS = [
@@ -1813,14 +1914,32 @@
       const totClearedMw = sorted.reduce((acc, x) => acc + (finite(x.cleared_mw) || 0), 0);
       badge.textContent = `${activeCount} active ${activeCount === 1 ? 'instrument' : 'instruments'} · ${mwFmt.format(totClearedMw)} MW cleared`;
 
+      const canJump = canOpenPublicAuction();
       for (const row of sorted) {
         const tr = document.createElement('tr');
         const instMeta = INSTRUMENT_BY_ID[row.sleeve];
         const tagCls = instMeta ? instMeta.tagClass : 'eo';
         const isStandby = (row.n_orders || 0) === 0 && (row.mw || 0) === 0;
+        const catLabel = row.name || instMeta?.categoryName || row.instrument;
 
         const tdInst = el('td', null, 'left-align');
-        tdInst.append(el('span', row.name || instMeta?.categoryName || row.instrument, `book-tag ${tagCls}`));
+        const catPill = el('span', catLabel, `book-tag ${tagCls}`);
+        if (canJump) {
+          const firstHour = resolveFirstActiveHour(row, pack);
+          const heNote = firstHour !== null ? ` · HE ${String(firstHour + 1).padStart(2, '0')}` : '';
+          tdInst.append(
+            makeAuctionJumpButton({
+              day: state.day,
+              point: '',
+              hour: firstHour,
+              title: `Open Hourly Auction · ${state.day}${heNote}`,
+              labelNode: catPill,
+              extraClass: 'inst-jump-cat',
+            }),
+          );
+        } else {
+          tdInst.append(catPill);
+        }
 
         const tdHrs = el(
           'td',
@@ -1887,10 +2006,34 @@
     const uniquePts = new Set(locs.map((x) => x.code)).size;
     badge.textContent = `${uniquePts} active ${uniquePts === 1 ? 'location' : 'locations'} · ${mwFmt.format(totLocMw)} MW`;
 
+    const canJump = canOpenPublicAuction();
     for (const loc of locs) {
       const tr = document.createElement('tr');
       const tdName = el('td', null, 'left-align');
-      tdName.append(el('strong', loc.name), document.createTextNode(' '), el('small', loc.code, 'unreported'));
+      if (canJump) {
+        const isAs =
+          loc.sleeve === 'as_offer' ||
+          loc.type === 'Ancillary Service' ||
+          AS_PRODUCTS.has(String(loc.code || '').toUpperCase());
+        const targetPoint = isAs ? '' : String(loc.code || '');
+        const firstHour = resolveFirstActiveHour(loc, pack);
+        const heNote = firstHour !== null ? ` · HE ${String(firstHour + 1).padStart(2, '0')}` : '';
+        const jumpTitle = targetPoint
+          ? `Open ${targetPoint} in Hourly Auction · ${state.day}${heNote}`
+          : `Open Hourly Auction · ${state.day}${heNote}`;
+        tdName.append(
+          makeAuctionJumpButton({
+            day: state.day,
+            point: targetPoint,
+            hour: firstHour,
+            title: jumpTitle,
+            labelNode: el('strong', loc.name),
+            codeText: loc.code && loc.code !== loc.name ? String(loc.code) : '',
+          }),
+        );
+      } else {
+        tdName.append(el('strong', loc.name), document.createTextNode(' '), el('small', loc.code, 'unreported'));
+      }
 
       const tdType = el('td', loc.type, 'left-align');
       const tdInst = el('td', null, 'left-align');
@@ -2097,19 +2240,33 @@
     const totMw = rows.reduce((acc, r) => acc + rowMw(r, state.sleeve), 0);
     badge.textContent = `${rows.length} active hours · ${mwFmt.format(totMw)} MW`;
 
+    const canJump = canOpenPublicAuction();
     for (const r of rows) {
       const tr = document.createElement('tr');
       if (state.hour === r.hour) tr.className = 'active-hour';
       const hrHasRt = r.act_val !== null;
 
       const tdHe = el('td', null, 'left-align');
-      const heBtn = el('button', fmtHourRangeHe(r.hour), 'point-link');
-      heBtn.type = 'button';
-      heBtn.addEventListener('click', () => {
-        state.hour = state.hour === r.hour ? null : r.hour;
-        renderAll();
-      });
-      tdHe.append(heBtn);
+      if (canJump) {
+        const heStr = String(r.he || String(Number(r.hour) + 1).padStart(2, '0'));
+        tdHe.append(
+          makeAuctionJumpButton({
+            day: state.day,
+            point: '',
+            hour: Number(r.hour),
+            title: `Open HE ${heStr} in Hourly Auction · ${state.day}`,
+            labelNode: el('span', fmtHourRangeHe(r.hour)),
+          }),
+        );
+      } else {
+        const heBtn = el('button', fmtHourRangeHe(r.hour), 'point-link');
+        heBtn.type = 'button';
+        heBtn.addEventListener('click', () => {
+          state.hour = state.hour === r.hour ? null : r.hour;
+          renderAll();
+        });
+        tdHe.append(heBtn);
+      }
 
       const tdEoMw = el('td', r.eo_mw > 0 ? mwFmt.format(r.eo_mw) : '—', r.eo_mw > 0 ? '' : 'unreported');
       const tdEbMw = el('td', r.eb_mw > 0 ? mwFmt.format(r.eb_mw) : '—', r.eb_mw > 0 ? '' : 'unreported');
@@ -2275,6 +2432,14 @@
   window.addEventListener('ercot:model-tab-shown', () => {
     if (state.day) renderChart();
   });
+  // Upgrade detail tables to Hourly Auction click-throughs once deferred `auction-view.js` registers `ERCOT_OPEN_AUCTION`.
+  const refreshAuctionLinks = () => {
+    if (state.day && canOpenPublicAuction()) renderTable();
+  };
+  window.addEventListener('ercot:auction-ready', refreshAuctionLinks);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', refreshAuctionLinks, { once: true });
+  }
   window.addEventListener('hashchange', () => {
     const hashModel = parseModelFromHash(location.hash, BUNDLE_NORM.modelOrder);
     if (hashModel && hashModel !== state.modelId) {

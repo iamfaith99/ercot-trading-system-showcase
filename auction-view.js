@@ -31,7 +31,18 @@
     }
     return base;
   });
-  const extraNodes = { metaLoaded: false, metaPromise: null, byDay: {}, pending: new Map() };
+  const extraNodes = {
+    metaLoaded: false,
+    metaPromise: null,
+    availableDays: null,
+    byDay: {},
+    pending: new Map(),
+  };
+  // Resolve whether static public-site or private-desk extra-location assets are configured.
+  const hasStaticExtraMeta = () => Boolean(window.ERCOT_AUCTION_EXTRA_META);
+  const hasStaticExtraNodes = () => Boolean(window.ERCOT_PUBLIC_SITE && window.ERCOT_EXTRA_BASE);
+  const supportsExtraMeta = () => hasStaticExtraMeta() || Boolean(window.ERCOT_DESK);
+  const supportsExtraNodes = () => hasStaticExtraNodes() || Boolean(window.ERCOT_DESK);
   const products = [
     ['NP4-190-CD', 'Prices'],
     ['NP4-192-CD', 'Energy bought'],
@@ -122,10 +133,12 @@
     if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
     if (auction) {
       ensureHistory();
+      if (supportsExtraMeta() && !extraNodes.metaLoaded) loadExtraMeta();
       if (chartState) {
         window.requestAnimationFrame(drawProfile);
         const rtDay = pendingTarget?.day || date.value;
         if (rtDay && (!window.ERCOT_SNAPSHOT || window.ERCOT_RT_BASE)) fetchRT(rtDay, true);
+        if (rtDay && supportsExtraNodes()) fetchExtraNodes(rtDay);
       }
     }
   }
@@ -181,6 +194,7 @@
     viewSeries = cleanSeries;
     group = 'all';
     fuelFilter = 'all';
+    sortKey = -1;
 
     if (!fromHash && location.hash !== '#auction') {
       suppressNextHashParse = true;
@@ -194,9 +208,9 @@
     }
 
     const tasks = [];
-    if (window.ERCOT_DESK) tasks.push(loadExtraMeta());
+    if (supportsExtraMeta()) tasks.push(loadExtraMeta());
     tasks.push(ensureHistory());
-    if (cleanDay && window.ERCOT_DESK) tasks.push(fetchExtraNodes(cleanDay));
+    if (cleanDay && supportsExtraNodes()) tasks.push(fetchExtraNodes(cleanDay));
     if (cleanDay && pairedView) tasks.push(fetchRT(cleanDay, true));
 
     render();
@@ -366,7 +380,76 @@
   sortPointsByKind();
   rebuildPointSelect();
   updateGroupLabels();
+  /** Normalize a settlement-point metadata record without mutating the source payload. */
+  function normalizeMetaPoint(p) {
+    if (!p || !p.code) return null;
+    const kind = p.kind || p.group || undefined;
+    const fuel = p.fuel !== undefined ? p.fuel : p.fuel_key !== undefined ? p.fuel_key : undefined;
+    return {
+      ...p,
+      ...(kind ? { kind } : {}),
+      ...(fuel !== undefined ? { fuel } : {}),
+    };
+  }
+  /** Merge canonical and additional ERCOT location metadata into the active point registry. */
+  function applyExtraMeta(meta) {
+    if (!meta || typeof meta !== 'object') return false;
+    if (Array.isArray(meta.extra_days)) {
+      extraNodes.availableDays = new Set(meta.extra_days.map(String));
+    }
+    const byCode = new Map(points.map((p) => [p.code, p]));
+    let changed = false;
+    for (const raw of meta.canonical_points || []) {
+      const c = normalizeMetaPoint(raw);
+      const existing = c ? byCode.get(c.code) : null;
+      if (existing) {
+        Object.assign(existing, {
+          kind: c.kind || existing.kind,
+          region: c.region ?? existing.region,
+          asset_type: c.asset_type ?? existing.asset_type,
+          fuel: c.fuel ?? existing.fuel,
+          fuel_label: c.fuel_label ?? existing.fuel_label,
+          category: c.category ?? existing.category,
+          ercot_resource_type: c.ercot_resource_type ?? existing.ercot_resource_type,
+        });
+        changed = true;
+      }
+    }
+    const extraList =
+      Array.isArray(meta.points) && meta.points.length
+        ? meta.points
+        : Array.isArray(meta.all_points)
+          ? meta.all_points
+          : [];
+    for (const raw of extraList) {
+      const p = normalizeMetaPoint(raw);
+      if (!p) continue;
+      const existing = byCode.get(p.code);
+      if (existing) {
+        Object.assign(existing, p);
+      } else {
+        points.push(p);
+        byCode.set(p.code, p);
+      }
+      changed = true;
+    }
+    if (changed) {
+      sortPointsByKind();
+      rebuildPointSelect();
+      updateGroupLabels();
+    }
+    return changed;
+  }
+  /** Load 70-location fuel metadata directly from static `window.ERCOT_AUCTION_EXTRA_META` (Public Site) or `/api/auction/extra-meta` (Private Desk). */
   function loadExtraMeta() {
+    if (hasStaticExtraMeta()) {
+      if (!extraNodes.metaLoaded) {
+        applyExtraMeta(window.ERCOT_AUCTION_EXTRA_META);
+        extraNodes.metaLoaded = true;
+        if (data) render();
+      }
+      return Promise.resolve();
+    }
     if (!window.ERCOT_DESK) return Promise.resolve();
     if (extraNodes.metaPromise) return extraNodes.metaPromise;
     extraNodes.metaPromise = (async () => {
@@ -374,40 +457,7 @@
         const res = await fetch('/api/auction/extra-meta', { cache: 'no-store' });
         if (!res.ok) return;
         const meta = await res.json();
-        const byCode = new Map(points.map((p) => [p.code, p]));
-        let changed = false;
-        for (const c of meta.canonical_points || []) {
-          const existing = c && c.code ? byCode.get(c.code) : null;
-          if (existing) {
-            Object.assign(existing, {
-              kind: c.kind || existing.kind,
-              region: c.region ?? existing.region,
-              asset_type: c.asset_type ?? existing.asset_type,
-              fuel: c.fuel ?? existing.fuel,
-              fuel_label: c.fuel_label ?? existing.fuel_label,
-              category: c.category ?? existing.category,
-              ercot_resource_type: c.ercot_resource_type ?? existing.ercot_resource_type,
-            });
-            changed = true;
-          }
-        }
-        for (const p of meta.points || []) {
-          if (!p || !p.code) continue;
-          const existing = byCode.get(p.code);
-          if (existing) {
-            Object.assign(existing, p);
-          } else {
-            const copy = { ...p };
-            points.push(copy);
-            byCode.set(copy.code, copy);
-          }
-          changed = true;
-        }
-        if (changed) {
-          sortPointsByKind();
-          rebuildPointSelect();
-          updateGroupLabels();
-        }
+        applyExtraMeta(meta);
       } catch {
         // Keep canonical 19 locations if extra metadata is temporarily unavailable.
       } finally {
@@ -417,12 +467,25 @@
     })();
     return extraNodes.metaPromise;
   }
+  /** Load DA prices and volumes for additional settlement points from static JSON (Public Site) or `/api/auction/extra-nodes` (Private Desk). */
   function fetchExtraNodes(d) {
-    if (!window.ERCOT_DESK || !d || extraNodes.byDay[d]) return Promise.resolve();
+    if (!supportsExtraNodes() || !d || extraNodes.byDay[d]) return Promise.resolve();
+    if (hasStaticExtraNodes() && extraNodes.availableDays && !extraNodes.availableDays.has(d)) {
+      extraNodes.byDay[d] = {};
+      return Promise.resolve();
+    }
     if (extraNodes.pending.has(d)) return extraNodes.pending.get(d);
+    const url = hasStaticExtraNodes()
+      ? window.ERCOT_EXTRA_BASE + encodeURIComponent(d) + '.json'
+      : '/api/auction/extra-nodes?day=' + encodeURIComponent(d);
     const req = (async () => {
       try {
-        const res = await fetch('/api/auction/extra-nodes?day=' + encodeURIComponent(d), { cache: 'no-store' });
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.status === 404 && hasStaticExtraNodes()) {
+          // Older archive dates outside the static export window fall back gracefully to canonical locations.
+          extraNodes.byDay[d] = {};
+          return;
+        }
         if (!res.ok) return;
         const packet = await res.json();
         for (const [od, prods] of Object.entries(packet.days || {})) {
@@ -486,13 +549,13 @@
     };
   }
   // A native ZIP edition supersedes the warehouse extract for the same product and day.
-  // On Private Desk, merge all 51 admitted extra settlement points (70 admitted nodes total).
+  // Merge all 51 additional settlement points whenever static or live extra feeds are enabled (70 locations total).
   function combine() {
     const merged = {};
     const allDays = new Set([...Object.keys(history || {}), ...Object.keys(live?.days || {})]);
     for (const d of allDays) {
       const baseFiles = { ...(history[d] || {}), ...(live?.days?.[d] || {}) };
-      const extraFiles = window.ERCOT_DESK ? (extraNodes.byDay[d] || null) : null;
+      const extraFiles = supportsExtraNodes() ? (extraNodes.byDay[d] || null) : null;
       if (!extraFiles) {
         merged[d] = baseFiles;
         continue;
@@ -540,7 +603,7 @@
   const quoted = new Intl.NumberFormat('en-US', {
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6,
   });
-  const rt = { day: '', packet: null, request: null, failed: false, follow: true };
+  const rt = { day: '', packet: null, request: null, promise: null, failed: false, follow: true };
   const rtAt = (code, h) => rt.packet?.points?.[code]?.[h];
   const spread = (da, real) =>
     Number.isFinite(da) && Number.isFinite(real) ? Math.round((real - da) * 1e8) / 1e8 : null;
@@ -619,8 +682,10 @@
   function lastRT(slots, selected) {
     return slots.filter(h => selected.some(p => rtReading(rtAt(p.code,h)).count)).at(-1);
   }
-  async function fetchRT(d, force=false) {
-    if (!pairedView || !d || (rt.day === d && (!force || rt.request))) return;
+  function fetchRT(d, force = false) {
+    if (!pairedView || !d) return Promise.resolve();
+    if (rt.day === d && rt.request) return rt.promise || Promise.resolve();
+    if (rt.day === d && !force) return Promise.resolve();
     rt.request?.abort();
     if (d !== rt.day) rt.packet = null;
     rt.day = d;
@@ -628,40 +693,45 @@
     const request = new AbortController();
     rt.request = request;
     const timer = setTimeout(() => request.abort(), 22000);
-    try {
-      let packet;
-      if (window.ERCOT_RT_DAYS) {
-        packet = await Promise.resolve(window.ERCOT_RT_DAYS[d] || { day: d, points: {} });
-      } else if (window.ERCOT_RT_BASE) {
-        const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json?t=' + Date.now(), {cache:'no-store',signal:request.signal});
-        if (res.status === 404) {
-          if (rt.packet?.day === d && Object.keys(rt.packet.points).length) throw new Error('Missing previously loaded prices');
-          packet = { day: d, points: {} };
+    const run = (async () => {
+      try {
+        let packet;
+        if (window.ERCOT_RT_DAYS) {
+          packet = await Promise.resolve(window.ERCOT_RT_DAYS[d] || { day: d, points: {} });
+        } else if (window.ERCOT_RT_BASE) {
+          const res = await fetch(window.ERCOT_RT_BASE + encodeURIComponent(d) + '.json?t=' + Date.now(), {cache:'no-store',signal:request.signal});
+          if (res.status === 404) {
+            if (rt.packet?.day === d && Object.keys(rt.packet.points).length) throw new Error('Missing previously loaded prices');
+            packet = { day: d, points: {} };
+          } else {
+            if (!res.ok) throw new Error('Price feed unavailable');
+            packet = await res.json();
+          }
         } else {
+          const res = await fetch('/api/rt?day=' + encodeURIComponent(d), {cache:'no-store',signal:request.signal});
           if (!res.ok) throw new Error('Price feed unavailable');
           packet = await res.json();
         }
-      } else {
-        const res = await fetch('/api/rt?day=' + encodeURIComponent(d), {cache:'no-store',signal:request.signal});
-        if (!res.ok) throw new Error('Price feed unavailable');
-        packet = await res.json();
+        if (request !== rt.request || packet.day !== d || !packet.points) throw new Error('Invalid RT day');
+        if (rt.packet?.day===d && rt.packet.checked && packet.checked &&
+            Date.parse(packet.checked) < Date.parse(rt.packet.checked)) throw new Error('Stale RT response');
+        if (rt.packet?.day===d && Object.values(rt.packet.points||{}).some(hours =>
+            Object.values(hours).some(q => rtReading(q).count)) && !Object.values(packet.points).some(hours =>
+            Object.values(hours).some(q => rtReading(q).count || q.conflict))) throw new Error('Empty RT response');
+        rt.packet = packet;
+      } catch {
+        if (rt.request === request) rt.failed = true;
+      } finally {
+        clearTimeout(timer);
+        if (rt.request === request) {
+          rt.request = null;
+          rt.promise = null;
+          render();
+        }
       }
-      if (request !== rt.request || packet.day !== d || !packet.points) throw new Error('Invalid RT day');
-      if (rt.packet?.day===d && rt.packet.checked && packet.checked &&
-          Date.parse(packet.checked) < Date.parse(rt.packet.checked)) throw new Error('Stale RT response');
-      if (rt.packet?.day===d && Object.values(rt.packet.points||{}).some(hours =>
-          Object.values(hours).some(q => rtReading(q).count)) && !Object.values(packet.points).some(hours =>
-          Object.values(hours).some(q => rtReading(q).count || q.conflict))) throw new Error('Empty RT response');
-      rt.packet = packet;
-    } catch {
-      if (rt.request === request) rt.failed = true;
-    } finally {
-      clearTimeout(timer);
-      if (rt.request === request) {
-        rt.request = null;
-        render();
-      }
-    }
+    })();
+    rt.promise = run;
+    return run;
   }
   function rtSummary(slots, selected) {
     const last = lastRT(slots, selected);
@@ -1303,7 +1373,7 @@
     }
     const targetFetchDay = pendingTarget?.day || date.value;
     if (pairedView) fetchRT(targetFetchDay);
-    if (window.ERCOT_DESK) fetchExtraNodes(targetFetchDay);
+    if (supportsExtraNodes()) fetchExtraNodes(targetFetchDay);
     el('auction-prev').disabled = date.selectedIndex === dates.length - 1;
     el('auction-next').disabled = date.selectedIndex === 0;
     const day = data.days[date.value] || {},
@@ -1327,7 +1397,7 @@
       const pointDone =
         !pendingTarget.point ||
         points.some((p) => p.code === pendingTarget.point) ||
-        !window.ERCOT_DESK ||
+        !supportsExtraMeta() ||
         extraNodes.metaLoaded;
       if (dayDone && pointDone) pendingTarget = null;
     }
@@ -1544,18 +1614,23 @@
       window.requestAnimationFrame(drawProfile);
     }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   }
+  // Populate static 70-location fuel metadata immediately when embedded on the Public Site.
+  if (hasStaticExtraMeta()) loadExtraMeta();
   navigate();
   if (window.ERCOT_SNAPSHOT) {
     // A portable export is deliberately disconnected from the daily macOS refresh.
     history = window.ERCOT_AUCTION_HISTORY || {};
     live = window.ERCOT_AUCTION;
     combine();
+    // Notify Trading System views that `window.ERCOT_OPEN_AUCTION` is live and ready for click-throughs.
+    window.dispatchEvent(new CustomEvent('ercot:auction-ready'));
     return;
   }
   render();
   load();
   if (window.ERCOT_DESK) loadExtraMeta();
   if (!el('auction-view').hidden) ensureHistory();
+  window.dispatchEvent(new CustomEvent('ercot:auction-ready'));
   function scheduleLocalRead() {
     const next = marketSchedule(new Date()).next;
     window.setTimeout(
