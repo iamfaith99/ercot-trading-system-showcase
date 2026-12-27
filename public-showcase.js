@@ -2432,12 +2432,18 @@
           loc.sleeve === 'as_offer' ||
           loc.type === 'Ancillary Service' ||
           AS_PRODUCTS.has(String(loc.code || '').toUpperCase());
-        const targetPoint = isAs ? '' : String(loc.code || '');
+        const isPtp =
+          loc.sleeve === 'congestion_ptp' ||
+          loc.type === 'PTP Corridor' ||
+          String(loc.code || '').includes('->');
+        const targetPoint = isAs || isPtp ? '' : String(loc.code || '');
         const firstHour = resolveFirstActiveHour(loc, pack);
         const heNote = firstHour !== null ? ` · HE ${String(firstHour + 1).padStart(2, '0')}` : '';
         const jumpTitle = targetPoint
           ? `Open ${targetPoint} in Hourly Auction · ${state.day}${heNote}`
           : `Open Hourly Auction · ${state.day}${heNote}`;
+        const displayCode =
+          loc.code && loc.code !== loc.name ? String(loc.code).replace('->', ' → ') : '';
         tdName.append(
           makeAuctionJumpButton({
             day: state.day,
@@ -2445,11 +2451,12 @@
             hour: firstHour,
             title: jumpTitle,
             labelNode: el('strong', loc.name),
-            codeText: loc.code && loc.code !== loc.name ? String(loc.code) : '',
+            codeText: displayCode,
           }),
         );
       } else {
-        tdName.append(el('strong', loc.name), document.createTextNode(' '), el('small', loc.code, 'unreported'));
+        const displayCode = String(loc.code || '').replace('->', ' → ');
+        tdName.append(el('strong', loc.name), document.createTextNode(' '), el('small', displayCode, 'unreported'));
       }
 
       const tdType = el('td', loc.type, 'left-align');
