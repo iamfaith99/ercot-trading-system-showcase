@@ -102,10 +102,10 @@
     aegis: Object.freeze({
       id: 'aegis',
       name: 'Aegis',
-      role_badge: 'Flagship Ensemble',
-      tagline: 'Blends Cobalt and Prism behind multi-horizon risk limits',
+      role_badge: 'Special Model',
+      tagline: 'Flagship special model across Texas energy, reserves & congestion',
       how_it_works:
-        'Aegis blends Cobalt and Prism forecasts behind calibrated multi-horizon risk limits that automatically scale back exposure during grid or congestion stress.',
+        'Aegis is a proprietary flagship special model operating behind calibrated multi-horizon risk limits that automatically scale back exposure during grid or congestion stress.',
       accent: '#f6c876',
       live_start_day: '2026-12-27',
       replay_range_label: 'Dec 9–25',
