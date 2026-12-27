@@ -99,16 +99,25 @@
     });
     return historyPromise;
   }
+  // Discover optional top-level view tabs declared via `data-extra-view` so additional
+  // private workspace views integrate cleanly without coupling this shared router.
+  function extraViewButtons() {
+    return Array.from(document.querySelectorAll('.view-nav button[data-extra-view]'));
+  }
   function show(view) {
     const auction = view === 'auction';
     const positioning = view === 'positioning';
     const model = view === 'model';
+    const extras = extraViewButtons();
+    const activeExtra = extras.find((btn) => btn.dataset.extraView === view) || null;
     const pub = Boolean(window.ERCOT_PUBLIC_SITE);
-    const title = model
-      ? 'ERCOT Trading System'
-      : positioning
-        ? 'Participant positioning'
-        : 'Hourly auction';
+    const title = activeExtra
+      ? (activeExtra.dataset.viewTitle || activeExtra.textContent.trim())
+      : model
+        ? 'ERCOT Trading System'
+        : positioning
+          ? 'Participant positioning'
+          : 'Hourly auction';
     document.title = pub
       ? (model ? 'ERCOT Trading System' : title + ' · ERCOT Trading System')
       : (model ? 'ERCOT Trading System · Private Desk' : title + ' · ERCOT Trading System (Private)');
@@ -116,10 +125,16 @@
     el('workspace').hidden = !positioning;
     const modelView = el('model-view');
     if (modelView) modelView.hidden = !model;
+    document.querySelectorAll('[data-extra-view-panel]').forEach((panel) => {
+      panel.hidden = panel.dataset.extraViewPanel !== view;
+    });
     el('method-open').hidden = !positioning;
     el('source-open').hidden = !auction;
     const modelMethod = el('model-method-open');
     if (modelMethod) modelMethod.hidden = !model;
+    document.querySelectorAll('[data-extra-method]').forEach((btn) => {
+      btn.hidden = btn.dataset.extraMethod !== view;
+    });
     for (const [id, active] of [
       ['auction-tab', auction],
       ['position-tab', positioning],
@@ -130,7 +145,14 @@
       if (active) btn.setAttribute('aria-current', 'page');
       else btn.removeAttribute('aria-current');
     }
+    extras.forEach((btn) => {
+      if (btn === activeExtra) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
     if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
+    if (activeExtra) {
+      window.dispatchEvent(new CustomEvent('ercot:extra-view-shown', { detail: { view } }));
+    }
     if (auction) {
       ensureHistory();
       if (supportsExtraMeta() && !extraNodes.metaLoaded) loadExtraMeta();
@@ -227,7 +249,9 @@
       return;
     }
     const raw = location.hash || '';
-    if (raw === '#positioning') show('positioning');
+    const extraMatch = extraViewButtons().find((btn) => raw === `#${btn.dataset.extraView}`);
+    if (extraMatch) show(extraMatch.dataset.extraView);
+    else if (raw === '#positioning') show('positioning');
     else if (raw === '#model') show('model');
     else if (raw === '#auction' || raw.startsWith('#auction?')) {
       if (raw.startsWith('#auction?')) {
@@ -260,6 +284,12 @@
       navigate();
     };
   }
+  extraViewButtons().forEach((btn) => {
+    btn.addEventListener('click', () => {
+      location.hash = btn.dataset.extraView;
+      navigate();
+    });
+  });
   window.addEventListener('hashchange', navigate);
   function sortPointsByKind() {
     const indexed = points.map((p, i) => [p, i]);
