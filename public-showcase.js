@@ -1388,7 +1388,7 @@
     const rocSub = !cr.active
       ? 'No open exposure on inactive day'
       : cr.stage === 'PRE_DAM_LOCKED'
-        ? 'Order figures unlock after 10:00 AM CT & RT settlement'
+        ? 'Order figures unlock publicly after ERCOT’s 10:00 AM CT DAM deadline'
         : isPendingRt
           ? finite(pack.book?.expected_usd) !== null
             ? `Expected for this day ${fmtPct(returnPct(pack.book?.expected_usd, cr.total_posted_usd), 3)}`
@@ -1558,8 +1558,8 @@
       const detail = el(
         'p',
         locked
-          ? `Pre-cutoff paper orders for ${fmtDayFull(state.day)} are cryptographically committed before 09:30 AM CT and stay sealed publicly until ERCOT’s 10:00 AM CT Day-Ahead deadline. Hourly positions then unlock only after each operating hour settles.`
-          : `Pre-cutoff paper orders for ${fmtDayFull(state.day)} cleared the 09:30 AM CT commitment lock (${STAGE_LABEL[pack.stage] || pack.stage}). Hourly MW, expected P&L, and paper results unlock automatically as each operating hour settles in Real-Time.`,
+          ? `Pre-cutoff paper orders for ${fmtDayFull(state.day)} are cryptographically committed before 09:30 AM CT and stay sealed publicly until ERCOT’s 10:00 AM CT Day-Ahead submission deadline, after which all hourly forecasts publish openly.`
+          : `Pre-cutoff paper orders for ${fmtDayFull(state.day)} cleared the 09:30 AM CT commitment lock (${STAGE_LABEL[pack.stage] || pack.stage}).`,
       );
       detail.style.cssText = 'margin:0;max-width:560px;font-size:13px;line-height:1.5;color:#b2ada6;';
       card.append(headline, detail);
