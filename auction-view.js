@@ -73,6 +73,9 @@
     liveLoaded = Boolean(window.ERCOT_SNAPSHOT),
     followLatest = true,
     loading = false,
+    loadPromise = null,
+    refreshingAuction = false,
+    refreshBtnTimer = 0,
     pendingTarget = null,
     suppressNextHashParse = false;
   function ensureHistory() {
@@ -498,16 +501,17 @@
     return extraNodes.metaPromise;
   }
   /** Load DA prices and volumes for additional settlement points from static JSON (Public Site) or `/api/auction/extra-nodes` (Private Desk). */
-  function fetchExtraNodes(d) {
-    if (!supportsExtraNodes() || !d || extraNodes.byDay[d]) return Promise.resolve();
+  function fetchExtraNodes(d, force = false) {
+    if (!supportsExtraNodes() || !d) return Promise.resolve();
+    if (!force && extraNodes.byDay[d]) return Promise.resolve();
     if (hasStaticExtraNodes() && extraNodes.availableDays && !extraNodes.availableDays.has(d)) {
       extraNodes.byDay[d] = {};
       return Promise.resolve();
     }
-    if (extraNodes.pending.has(d)) return extraNodes.pending.get(d);
+    if (!force && extraNodes.pending.has(d)) return extraNodes.pending.get(d);
     const url = hasStaticExtraNodes()
-      ? window.ERCOT_EXTRA_BASE + encodeURIComponent(d) + '.json'
-      : '/api/auction/extra-nodes?day=' + encodeURIComponent(d);
+      ? window.ERCOT_EXTRA_BASE + encodeURIComponent(d) + '.json' + (force ? '?t=' + Date.now() : '')
+      : '/api/auction/extra-nodes?day=' + encodeURIComponent(d) + (force ? '&refresh=1' : '');
     const req = (async () => {
       try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -526,7 +530,7 @@
       } catch {
         // Non-fatal: canonical 19 locations continue displaying cleanly.
       } finally {
-        extraNodes.pending.delete(d);
+        if (extraNodes.pending.get(d) === req) extraNodes.pending.delete(d);
       }
     })();
     extraNodes.pending.set(d, req);
@@ -642,7 +646,7 @@
     signDisplay: 'exceptZero', minimumFractionDigits: 2, maximumFractionDigits: 6,
   });
   const shortClock = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit',
+    timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit', second: '2-digit',
   });
   function medianOf(a) {
     const v = a.filter(Number.isFinite).sort((a,b) => a-b);
@@ -712,16 +716,18 @@
   function lastRT(slots, selected) {
     return slots.filter(h => selected.some(p => rtReading(rtAt(p.code,h)).count)).at(-1);
   }
-  function fetchRT(d, force = false) {
+  function fetchRT(d, force = false, bypassServerCache = false) {
     if (!pairedView || !d) return Promise.resolve();
-    if (rt.day === d && rt.request) return rt.promise || Promise.resolve();
-    if (rt.day === d && !force) return Promise.resolve();
+    if (rt.day === d && rt.request && !bypassServerCache) return rt.promise || Promise.resolve();
+    if (rt.day === d && !force && !bypassServerCache) return Promise.resolve();
     rt.request?.abort();
     if (d !== rt.day) rt.packet = null;
     rt.day = d;
     rt.failed = false;
     const request = new AbortController();
     rt.request = request;
+    const refreshBtn = el('refresh-rt');
+    if (refreshBtn && !refreshingAuction) refreshBtn.disabled = true;
     const timer = setTimeout(() => request.abort(), 22000);
     const run = (async () => {
       try {
@@ -738,7 +744,8 @@
             packet = await res.json();
           }
         } else {
-          const res = await fetch('/api/rt?day=' + encodeURIComponent(d), {cache:'no-store',signal:request.signal});
+          const qs = '/api/rt?day=' + encodeURIComponent(d) + (bypassServerCache ? '&refresh=1' : '');
+          const res = await fetch(qs, {cache:'no-store',signal:request.signal});
           if (!res.ok) throw new Error('Price feed unavailable');
           packet = await res.json();
         }
@@ -787,7 +794,7 @@
       + (rt.packet && date.value < chicagoDay.format(new Date()) ? '  ·  ' + fullHours + '/' + slots.length + ' complete hours' : '')
       + (stamp ? '  ·  ' + (window.ERCOT_SNAPSHOT && !window.ERCOT_PUBLIC_SITE ? 'Captured ' : 'Checked ') + stamp + ' CT' : '');
     el('rt-status').className = rt.failed ? 'negative' : '';
-    el('refresh-rt').disabled = !!rt.request;
+    el('refresh-rt').disabled = refreshingAuction || !!rt.request;
     el('latest-rt').setAttribute('aria-pressed', String(rt.follow));
   }
   let group = 'all',
@@ -1498,26 +1505,33 @@
   }
   // Reread the local file at the daily release or on return to the tab.
   function load() {
-    if (loading) return;
+    if (loading && loadPromise) return loadPromise;
     loading = true;
-    const script = document.createElement('script');
-    script.src = (window.ERCOT_DESK ? '/' : '') + 'hourly-market.js?t=' + Date.now();
-    script.onload = () => {
-      loading = false;
-      liveLoaded = true;
-      script.remove();
-      live = window.ERCOT_AUCTION;
-      combine();
-    };
-    script.onerror = () => {
-      loading = false;
-      liveLoaded = true;
-      script.remove();
-      render();
-      // A saved standalone disclosure opens in its own view when the Mac feed is absent.
-      if (!data && !location.hash) show('positioning');
-    };
-    document.head.append(script);
+    loadPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = (window.ERCOT_DESK ? '/' : './') + 'hourly-market.js?t=' + Date.now();
+      script.onload = () => {
+        loading = false;
+        loadPromise = null;
+        liveLoaded = true;
+        script.remove();
+        live = window.ERCOT_AUCTION;
+        combine();
+        resolve(true);
+      };
+      script.onerror = () => {
+        loading = false;
+        loadPromise = null;
+        liveLoaded = true;
+        script.remove();
+        render();
+        // A saved standalone disclosure opens in its own view when the Mac feed is absent.
+        if (!data && !location.hash) show('positioning');
+        resolve(false);
+      };
+      document.head.append(script);
+    });
+    return loadPromise;
   }
   date.onchange = () => {
     pendingTarget = null;
@@ -1612,10 +1626,30 @@
       render();
     };
     const connected = !window.ERCOT_SNAPSHOT || Boolean(window.ERCOT_RT_BASE);
-    el('refresh-rt').hidden = !connected;
-    el('refresh-rt').onclick = () => {
-      if (!window.ERCOT_SNAPSHOT) load();
-      if (connected) fetchRT(date.value,true);
+    const canReloadDa = !window.ERCOT_SNAPSHOT || (Boolean(window.ERCOT_PUBLIC_SITE) && /^https?:$/.test(location.protocol));
+    const refreshBtn = el('refresh-rt');
+    refreshBtn.hidden = !connected;
+    refreshBtn.onclick = async () => {
+      if (refreshingAuction) return;
+      refreshingAuction = true;
+      window.clearTimeout(refreshBtnTimer);
+      refreshBtn.disabled = true;
+      refreshBtn.textContent = 'Refreshing…';
+      try {
+        const targetDay = date.value;
+        const tasks = [];
+        if (canReloadDa) tasks.push(load());
+        if (connected && targetDay) tasks.push(fetchRT(targetDay, true, true));
+        if (supportsExtraNodes() && targetDay) tasks.push(fetchExtraNodes(targetDay, true));
+        await Promise.allSettled(tasks);
+      } finally {
+        refreshingAuction = false;
+        refreshBtn.disabled = !!rt.request;
+        refreshBtn.textContent = rt.failed ? 'Retry' : 'Updated';
+        refreshBtnTimer = window.setTimeout(() => {
+          if (!refreshingAuction) refreshBtn.textContent = 'Refresh';
+        }, 1600);
+      }
     };
     if (connected) {
       const update = () => {

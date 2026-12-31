@@ -15,6 +15,14 @@
   const pct0Fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
   const fullDateFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   const monthYearFmt = new Intl.DateTimeFormat('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+  const ctTimeFmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 
   const HUB_DISPLAY = {
     HB_NORTH: 'North Hub',
@@ -118,6 +126,8 @@
     render();
   }
 
+  let refreshBtnTimer = 0;
+
   async function loadData(force = false) {
     if (PUBLIC_DATA) {
       hydrateData(PUBLIC_DATA);
@@ -127,20 +137,30 @@
     state.loading = true;
     const refreshBtn = $('cftc-cot-refresh');
     if (refreshBtn) {
+      window.clearTimeout(refreshBtnTimer);
       refreshBtn.disabled = true;
       refreshBtn.textContent = force ? 'Refreshing…' : 'Loading…';
     }
+    let ok = false;
     try {
       const resp = await fetch(force ? `${API_URL}?refresh=1` : API_URL, { cache: 'no-store' });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       hydrateData(await resp.json());
+      ok = true;
     } catch {
-      // Keep panel cleanly hidden on error
+      // Preserve existing loaded panel if refresh fails; keep hidden only on initial failure.
     } finally {
       state.loading = false;
       if (refreshBtn) {
         refreshBtn.disabled = false;
-        refreshBtn.textContent = 'Refresh';
+        if (force) {
+          refreshBtn.textContent = ok ? 'Updated' : 'Retry';
+          refreshBtnTimer = window.setTimeout(() => {
+            if (!state.loading) refreshBtn.textContent = 'Refresh';
+          }, 1800);
+        } else {
+          refreshBtn.textContent = 'Refresh';
+        }
       }
     }
   }
@@ -272,10 +292,13 @@
     if (lagEl) {
       const pubIso = d.latest_publication_time_ct || '';
       const pubTxt = pubIso ? pubIso.replace('T', ' ').replace('-06:00', ' CT').replace('-05:00', ' CT') : 'Friday 14:30 CT';
+      const checkedTxt = !IS_PUBLIC && d.fetched_utc
+        ? ` · API checked ${ctTimeFmt.format(new Date(d.fetched_utc))} CT`
+        : '';
       lagEl.innerHTML = '';
       lagEl.append(
         el('strong', 'Release Lag Notice (CFTC DISAGG): '),
-        document.createTextNode(`Positions reflect ${fmtDate(cur.report_date || d.latest_report_date)} close, published ${pubTxt}.`),
+        document.createTextNode(`Positions reflect ${fmtDate(cur.report_date || d.latest_report_date)} close, published ${pubTxt}${checkedTxt}.`),
       );
     }
   }
