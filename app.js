@@ -1,9 +1,152 @@
-/* ERCOT daily positioning. Net each group within a single operating date and point.
-   The date-specific type belongs to the award row. The registry supplies evidence. */
+/* ERCOT daily positioning & Participant Positioning sub-tab coordinator.
+   Net each group within a single operating date and point. The date-specific
+   type belongs to the award row; the registry supplies evidence.
+   Pure aggregation, role styling, and KPI calculations stay separated from DOM effects. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const data = window.DATA;
+
+  // Public ERCOT NP3-966-ER 60-day disclosure calendar milestones (dates are publication dates).
+  const DISCLOSURE_MILESTONES = Object.freeze([
+    Object.freeze({
+      iso: '2027-02-02',
+      shortDate: 'Feb 2',
+      label: '365d Post-RTC+B full year',
+      detail: '365d Post-RTC+B (Feb 2)',
+    }),
+    Object.freeze({
+      iso: '2027-03-31',
+      shortDate: 'Mar 31',
+      label: 'NPRR1188 DAM bid curves',
+      detail: 'NPRR1188 DAM curves (Mar 31)',
+    }),
+  ]);
+
+  const ROLE_CLASS_MAP = Object.freeze({
+    'Financial trader': 'role-fin',
+    'Asset owner': 'role-owner',
+    'Retail/load': 'role-retail',
+    'Merchant/dealer': 'role-merch',
+    'Mixed/agent': 'role-mixed',
+    Unresolved: 'role-unres',
+  });
+
+  const subTabState = { active: 'cftc' };
+  let drawChartRef = null;
+
+  /**
+   * Map a participant role label to its deterministic CSS modifier class.
+   * Pure helper: falls back to `role-unres` for any unrecognized or missing label.
+   */
+  function roleClassName(typeName) {
+    return ROLE_CLASS_MAP[typeName] || 'role-unres';
+  }
+
+  /**
+   * Return today's calendar date (YYYY-MM-DD) in ERCOT Central time.
+   * Explicit clock-boundary helper so downstream countdown calculations remain pure.
+   */
+  function todayChicagoIso(now = new Date()) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Chicago',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  }
+
+  /**
+   * Compute signed whole calendar days from `fromIso` to `toIso` using UTC midnight
+   * so daylight-saving transitions never introduce +/-1 day drift.
+   */
+  function calendarDayDelta(fromIso, toIso) {
+    const startMs = Date.parse(fromIso + 'T00:00:00Z');
+    const endMs = Date.parse(toIso + 'T00:00:00Z');
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return 0;
+    return Math.round((endMs - startMs) / 86_400_000);
+  }
+
+  /**
+   * Build display copy for the 60-Day Disclosure Watch KPI card from an explicit CT date.
+   * Pure function: returns `{ headline, sub, meta, toneClass }` without reading the clock.
+   */
+  function resolveDisclosureWatch(todayIso, milestones = DISCLOSURE_MILESTONES) {
+    const scored = milestones.map((m) => ({
+      ...m,
+      daysRemaining: calendarDayDelta(todayIso, m.iso),
+    }));
+    const next = scored.find((m) => m.daysRemaining >= 0) || null;
+    if (!next) {
+      return {
+        headline: 'All unlocked',
+        sub: scored.map((m) => m.detail).join(' · '),
+        meta: 'Public ERCOT NP3-966-ER disclosure calendar',
+        toneClass: 'positive',
+      };
+    }
+    const headline =
+      next.daysRemaining === 0
+        ? 'Today · ' + next.shortDate
+        : next.daysRemaining + 'd → ' + next.shortDate;
+    const subParts = scored.map((m) =>
+      m.daysRemaining > 0
+        ? m.detail + ' (' + m.daysRemaining + 'd)'
+        : m.daysRemaining === 0
+          ? m.detail + ' (today)'
+          : m.detail + ' (open)',
+    );
+    return {
+      headline,
+      sub: subParts.join(' · '),
+      meta: 'Next: ' + next.label + ' (60d disclosure lag)',
+      toneClass: 'accent',
+    };
+  }
+
+  /**
+   * Switch the active Participant Positioning sub-pane (`cftc` default vs. `dam60`).
+   * Updates ARIA tab attributes, toggles pane visibility, notifies CFTC view on switch,
+   * and triggers a clean chart redraw when the 60-Day DAM SVG becomes visible.
+   */
+  function setPosSubTab(nextTab) {
+    const target = nextTab === 'dam60' ? 'dam60' : 'cftc';
+    subTabState.active = target;
+    const cftcPane = $('pos-pane-cftc');
+    const damPane = $('pos-pane-dam60');
+    if (cftcPane) cftcPane.hidden = target !== 'cftc';
+    if (damPane) damPane.hidden = target !== 'dam60';
+    document.querySelectorAll('#pos-subtabs [data-pos-subtab]').forEach((btn) => {
+      const selected = btn.dataset.posSubtab === target;
+      btn.setAttribute('aria-selected', String(selected));
+      btn.tabIndex = selected ? 0 : -1;
+    });
+    window.dispatchEvent(new CustomEvent('ercot:pos-subtab-changed', { detail: { tab: target } }));
+    if (target === 'dam60' && typeof drawChartRef === 'function') {
+      requestAnimationFrame(() => drawChartRef());
+    }
+  }
+
+  // Wire sub-tabs immediately so CFTC Futures remains interactive even if 60-day DAM data is absent.
+  const subTabButtons = Array.from(document.querySelectorAll('#pos-subtabs [data-pos-subtab]'));
+  subTabButtons.forEach((btn, idx) => {
+    btn.addEventListener('click', () => setPosSubTab(btn.dataset.posSubtab));
+    btn.addEventListener('keydown', (evt) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(evt.key)) return;
+      evt.preventDefault();
+      const nextIdx =
+        evt.key === 'Home'
+          ? 0
+          : evt.key === 'End'
+            ? subTabButtons.length - 1
+            : (idx + (evt.key === 'ArrowRight' ? 1 : subTabButtons.length - 1)) % subTabButtons.length;
+      const targetBtn = subTabButtons[nextIdx];
+      setPosSubTab(targetBtn.dataset.posSubtab);
+      targetBtn.focus();
+    });
+  });
+  setPosSubTab('cftc');
+
+  let data = window.DATA;
   if (!data || !data.dates?.length || !data.points?.length || !data.days?.length) {
     $('load-error').hidden = false;
     $('load-error').textContent =
@@ -13,6 +156,7 @@
 
   const SCALE = 1_000_000;
   const nf = new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 });
+  const nf0 = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
   const exact = new Intl.NumberFormat('en-US', { maximumFractionDigits: 6 });
   const signed = new Intl.NumberFormat('en-US', {
     signDisplay: 'exceptZero',
@@ -29,9 +173,6 @@
     year: 'numeric',
     timeZone: 'UTC',
   });
-  const fType = data.types.indexOf('Financial trader');
-  const aType = data.types.indexOf('Asset owner');
-  const unresolved = data.types.indexOf('Unresolved');
   const pointKinds = {
     hub: 'Hub',
     load_zone: 'Load zone',
@@ -55,6 +196,13 @@
   };
   const option = (value, label) => new Option(label, String(value));
 
+  /**
+   * Build a styled color-coded role pill span for participant type and book tables.
+   */
+  function createRolePill(typeName) {
+    return make('span', typeName, 'role-pill ' + roleClassName(typeName));
+  }
+
   // Integer millionths of MWh keep tiny quantities and offsetting books exact.
   function blank() {
     return { buy: 0, sell: 0, net: 0, gross: 0, n: 0, active: 0 };
@@ -67,21 +215,46 @@
     book.n++;
     if (buy + sell > 0) book.active++;
   }
-  function aggregate(rows) {
-    const types = data.types.map(blank),
-      total = blank();
+
+  /**
+   * Aggregate raw award rows for one operating date and settlement point into per-type totals.
+   * Pure transformation: does not mutate input `rows` or `dataset`.
+   */
+  function aggregate(rows, typeCount, fIdx, aIdx) {
+    const types = Array.from({ length: typeCount }, blank);
+    const total = blank();
     for (const [, buy, sell, t] of rows) {
-      const b = Math.round(buy * SCALE),
-        s = Math.round(sell * SCALE);
+      const b = Math.round(buy * SCALE);
+      const s = Math.round(sell * SCALE);
       add(types[t], b, s);
       add(total, b, s);
     }
-    const financial = types[fType],
-      owners = types[aType];
+    const financial = types[fIdx] || blank();
+    const owners = types[aIdx] || blank();
     const opposite = (financial.net > 0 && owners.net < 0) || (financial.net < 0 && owners.net > 0);
     return { types, total, financial, owners, opposite };
   }
-  const cells = data.days.map((day) => data.points.map((_, p) => aggregate(day[p] || [])));
+
+  /**
+   * Transform a full participant positioning payload into its derived `[day][point]` cell matrix
+   * and role-index lookup without mutating `dataset`.
+   */
+  function buildDerivedDataset(dataset) {
+    const fIdx = dataset.types.indexOf('Financial trader');
+    const aIdx = dataset.types.indexOf('Asset owner');
+    const uIdx = dataset.types.indexOf('Unresolved');
+    const cellGrid = dataset.days.map((day) =>
+      dataset.points.map((_, p) => aggregate(day[p] || [], dataset.types.length, fIdx, aIdx)),
+    );
+    return { fType: fIdx, aType: aIdx, unresolved: uIdx, cells: cellGrid };
+  }
+
+  let derived = buildDerivedDataset(data);
+  let fType = derived.fType;
+  let aType = derived.aType;
+  let unresolved = derived.unresolved;
+  let cells = derived.cells;
+
   const state = {
     d: data.dates.length - 1,
     p: Math.max(
@@ -96,6 +269,94 @@
     limit: 12,
   };
   const getCell = () => cells[state.d][state.p];
+
+  /**
+   * Compute all summary values for the 4-card 60-Day DAM KPI strip.
+   * Pure function: takes `dataset`, `cellGrid`, indices, and explicit `todayIso`.
+   */
+  function computeDam60Kpis(dataset, cellGrid, dayIdx, pointIdx, unresIdx, todayIso) {
+    const latestIdx = dataset.dates.length - 1;
+    const dayCells = cellGrid[dayIdx];
+    const selectedCell = dayCells[pointIdx];
+    const selectedPoint = dataset.points[pointIdx];
+    const oppCount = dayCells.filter((c) => c.opposite).length;
+
+    const selUnres = selectedCell.types[unresIdx]?.gross || 0;
+    const selGross = selectedCell.total.gross;
+    const selReviewedPct = selGross ? ((selGross - selUnres) / selGross) * 100 : null;
+    const selUnresPct = selGross ? (selUnres / selGross) * 100 : null;
+
+    let dayGross = 0;
+    let dayUnres = 0;
+    for (const c of dayCells) {
+      dayGross += c.total.gross;
+      dayUnres += c.types[unresIdx]?.gross || 0;
+    }
+    const dayReviewedPct = dayGross ? ((dayGross - dayUnres) / dayGross) * 100 : null;
+
+    const latestFull = fullDate.format(parseDay(dataset.dates[latestIdx]));
+    const latestShort = shortDate.format(parseDay(dataset.dates[latestIdx]));
+    const firstFull = fullDate.format(parseDay(dataset.dates[0]));
+    const selectedShort = shortDate.format(parseDay(dataset.dates[dayIdx]));
+
+    return {
+      tabMeta:
+        'Thru ' + latestShort + ' · ' + dataset.dates.length + 'd · ' + dataset.points.length + ' loc',
+      latestValue: latestFull,
+      spanText: dataset.dates.length + 'd sample · ' + firstFull + ' – ' + latestFull,
+      lagText:
+        dayIdx === latestIdx
+          ? 'Viewing latest release · 60-day ERCOT lag'
+          : 'Viewing ' + selectedShort + ' · 60-day ERCOT lag',
+      oppValue: oppCount + ' / ' + dataset.points.length,
+      oppSub: selectedPoint.name + ': ' + alignment(selectedCell),
+      oppMeta: 'On ' + selectedShort + ' · Financial traders vs. Asset owners',
+      covValue: selReviewedPct !== null ? selReviewedPct.toFixed(1) + '%' : '—',
+      covSub:
+        selUnresPct !== null
+          ? selectedPoint.name +
+            ' · ' +
+            selUnresPct.toFixed(1) +
+            '% unresolved' +
+            (dayReviewedPct !== null ? ' · All-19 ' + dayReviewedPct.toFixed(1) + '%' : '')
+          : selectedPoint.name + ' · No positive awards',
+      covMeta:
+        selGross > 0
+          ? nf0.format(selGross / SCALE) +
+            ' MWh gross · ' +
+            selectedCell.total.active +
+            ' active ' +
+            (selectedCell.total.active === 1 ? 'QSE' : 'QSEs')
+          : 'Zero awarded volume on selected date',
+      watch: resolveDisclosureWatch(todayIso),
+    };
+  }
+
+  /**
+   * Render the 4-card 60-Day DAM KPI strip and update the sub-tab freshness badge.
+   */
+  function renderDam60Kpis() {
+    const kpi = computeDam60Kpis(data, cells, state.d, state.p, unresolved, todayChicagoIso());
+    const tabMeta = $('pos-tab-dam-meta');
+    if (tabMeta) tabMeta.textContent = kpi.tabMeta;
+    const grid = $('dam60-kpi-grid');
+    if (!grid) return;
+    grid.hidden = false;
+    $('dam-kpi-latest').textContent = kpi.latestValue;
+    $('dam-kpi-span').textContent = kpi.spanText;
+    $('dam-kpi-lag').textContent = kpi.lagText;
+    $('dam-kpi-opp').textContent = kpi.oppValue;
+    $('dam-kpi-opp-sub').textContent = kpi.oppSub;
+    $('dam-kpi-opp-meta').textContent = kpi.oppMeta;
+    $('dam-kpi-cov').textContent = kpi.covValue;
+    $('dam-kpi-cov-sub').textContent = kpi.covSub;
+    $('dam-kpi-cov-meta').textContent = kpi.covMeta;
+    const watchVal = $('dam-kpi-watch');
+    watchVal.textContent = kpi.watch.headline;
+    watchVal.className = 'dam60-kpi-value ' + kpi.watch.toneClass;
+    $('dam-kpi-watch-sub').textContent = kpi.watch.sub;
+    $('dam-kpi-watch-meta').textContent = kpi.watch.meta;
+  }
 
   // No observed rows, explicit zero awards, and active flat books have different meanings.
   function activity(x) {
@@ -378,6 +639,10 @@
     td.title = exact.format(value / SCALE) + ' MWh';
     return td;
   }
+  /**
+   * Render the Participant Types breakdown table with color-coded role pills
+   * that filter the QSE books table on click.
+   */
   function typeTable() {
     const c = getCell(),
       body = $('type-rows');
@@ -385,10 +650,9 @@
     c.types.forEach((b, t) => {
       const tr = make('tr'),
         head = make('td'),
-        link = make('button', data.types[t], 'type-link');
+        link = make('button', undefined, 'type-link');
       link.type = 'button';
-      if (t === fType || t === aType)
-        link.prepend(make('i', undefined, 'dot ' + (t === fType ? 'financial' : 'owners')));
+      link.append(createRolePill(data.types[t]));
       link.addEventListener('click', () => {
         state.bookType = String(t);
         state.bookSide = 'all';
@@ -454,12 +718,14 @@
     for (const r of rows.slice(0, state.limit)) {
       const tr = make('tr'),
         head = make('td'),
-        link = make('button', r.name || r.q.code, 'book-link');
+        link = make('button', r.name || r.q.code, 'book-link'),
+        typeCell = make('td');
       link.type = 'button';
       link.append(make('small', r.q.code));
       link.addEventListener('click', () => bookDialog(r));
       head.append(link);
-      tr.append(head, make('td', data.types[r.t]), numCell(r.buy), numCell(r.sell), numCell(r.net, true));
+      typeCell.append(createRolePill(data.types[r.t]));
+      tr.append(head, typeCell, numCell(r.buy), numCell(r.sell), numCell(r.net, true));
       body.append(tr);
     }
     if (!rows.length) {
@@ -633,7 +899,12 @@
   function methodDialog() {
     const clock = data.meta?.dateClocks?.[state.d];
     const nodes = [
-      make('h3', 'Awarded energy'),
+      make('h3', 'CFTC electricity futures (~3-day lag)'),
+      make(
+        'p',
+        'Weekly CFTC Disaggregated Commitments of Traders (Electricity) reports Tuesday-close open interest across active ICE and Nodal ERCOT power contracts, published Fridays at 2:30 PM Central. Combined Speculators (NC) equal Managed Money plus Other Reportables; the 3-Year Sentiment Index normalizes NC net length over a rolling 156-week window.',
+      ),
+      make('h3', 'Awarded energy (ERCOT 60-day DAM)'),
       make(
         'p',
         'Each book sums hourly awards on one ERCOT Central operating date at one settlement point. Buys are DAM energy-bid MWh. Sells are DAM energy-only-offer MWh. Net MWh equals buys minus sells.',
@@ -683,12 +954,73 @@
     }
     $('day-prev').disabled = state.d === 0;
     $('day-next').disabled = state.d === data.dates.length - 1;
+    renderDam60Kpis();
     locationList();
     focus();
     drawChart();
     history();
     typeTable();
     books();
+  }
+
+  let damRefreshInFlight = false;
+  let damRefreshTimer = 0;
+
+  /**
+   * Reload `/participant-data.js` from the local desk without refreshing the page.
+   * Uses a same-origin `<script>` tag to stay strictly CSP-compliant, rebuilds derived cells
+   * immutably, preserves user selection when possible, and advances to the newest date if
+   * the user was already viewing the latest day.
+   */
+  function reloadParticipantData() {
+    const btn = $('dam60-refresh');
+    if (damRefreshInFlight || !window.ERCOT_DESK || window.ERCOT_PUBLIC_SITE) return;
+    damRefreshInFlight = true;
+    const wasLatest = state.d === data.dates.length - 1;
+    const prevDateIso = data.dates[state.d];
+    const prevPointCode = data.points[state.p]?.code || 'HB_NORTH';
+    if (btn) {
+      window.clearTimeout(damRefreshTimer);
+      btn.disabled = true;
+      btn.textContent = 'Refreshing…';
+    }
+    const script = document.createElement('script');
+    script.src = '/participant-data.js?t=' + Date.now();
+    const finish = (ok) => {
+      script.remove();
+      damRefreshInFlight = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = ok ? 'Updated' : 'Retry';
+        damRefreshTimer = window.setTimeout(() => {
+          if (!damRefreshInFlight) btn.textContent = 'Refresh';
+        }, 1800);
+      }
+    };
+    script.onload = () => {
+      const next = window.DATA;
+      if (!next || !next.dates?.length || !next.points?.length || !next.days?.length) {
+        finish(false);
+        return;
+      }
+      data = next;
+      derived = buildDerivedDataset(data);
+      fType = derived.fType;
+      aType = derived.aType;
+      unresolved = derived.unresolved;
+      cells = derived.cells;
+      const matchedDay = wasLatest ? data.dates.length - 1 : data.dates.indexOf(prevDateIso);
+      state.d = matchedDay >= 0 ? matchedDay : data.dates.length - 1;
+      const matchedPt = data.points.findIndex((x) => x.code === prevPointCode);
+      state.p = matchedPt >= 0 ? matchedPt : 0;
+      $('period').textContent = displayDay(0) + ' – ' + displayDay(data.dates.length - 1);
+      $('day-picker').min = data.dates[0];
+      $('day-picker').max = data.dates.at(-1);
+      render();
+      finish(true);
+    };
+    script.onerror = () => finish(false);
+    document.head.append(script);
   }
   function chooseDay(index) {
     if (!Number.isInteger(index) || index < 0 || index >= data.dates.length) return;
@@ -766,10 +1098,21 @@
     }
   });
   $('workgrid').hidden = false;
+  drawChartRef = drawChart;
+  const damRefreshBtn = $('dam60-refresh');
+  if (damRefreshBtn && window.ERCOT_DESK && !window.ERCOT_PUBLIC_SITE) {
+    damRefreshBtn.hidden = false;
+    damRefreshBtn.addEventListener('click', reloadParticipantData);
+  }
+  window.addEventListener('ercot:positioning-tab-shown', () => {
+    if (subTabState.active === 'dam60') requestAnimationFrame(drawChart);
+  });
   render();
   if (window.ResizeObserver) {
     let frame;
     new ResizeObserver(() => {
+      const damPane = $('pos-pane-dam60');
+      if (damPane && damPane.hidden) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(drawChart);
     }).observe($('chart'));

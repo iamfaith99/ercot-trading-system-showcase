@@ -43,7 +43,7 @@
     });
   })();
 </script>
-<link rel="stylesheet" href="app.css?v=c1b432045c">
+<link rel="stylesheet" href="app.css?v=8dfafb3a05">
 </head>
 <body class="public-showcase public-site">
 <svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
@@ -280,260 +280,322 @@
   </div>
 </dialog>
 <main class="shell" id="workspace" hidden>
-  <div class="topline">
-    <div><div class="product-label">Day-ahead market</div><h1>Participant positioning</h1><p class="intro" hidden><span id="period"></span></p><p class="intro" id="freshness"></p></div>
-    <div class="date-control"><label for="day-picker">Operating date <span>Central</span></label><div class="date-box">
-      <button class="step" id="day-prev" aria-label="Previous operating day" title="Previous operating day"><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg></button>
-      <input type="date" id="day-picker">
-      <button class="step" id="day-next" aria-label="Next operating day" title="Next operating day"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
-    </div></div>
-  </div>
-  <p id="load-error" class="empty" hidden></p>
-  <div class="workgrid" id="workgrid" hidden>
-    <aside class="panel overview" aria-label="Location overview">
-      <div class="aside-head"><div><h2>Locations</h2><p id="overview-count"></p></div>
-        <button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview-list">Choose location</button>
-      </div>
-      <button id="matrix-open" class="matrix-open" type="button">All locations × participant types <span aria-hidden="true">↗</span></button>
-      <div id="overview-list"><label class="toggle"><input id="only-opposite" type="checkbox"><span>Opposite sides only</span></label>
-        <div class="rail-head"><span>Location</span><span>Financial</span><span>Owners</span></div>
-        <div id="points" class="point-list"></div>
-        <div class="rail-note"><span class="op-mark" aria-hidden="true">⇄</span> Opposite sides <span class="divider">·</span> Signed net MWh</div>
-      </div>
-    </aside>
-    <div class="detail">
-      <section class="panel focus dark-panel" aria-labelledby="focus-title">
-        <div class="focus-top"><div><div class="point-id" id="point-identity"></div><h2 id="focus-title"></h2></div><span id="alignment" class="alignment"></span></div>
-        <div class="metrics">
-          <div class="metric"><div class="metric-label"><i class="dot financial"></i>Financial traders</div><div class="number" id="fin-net"></div><div class="metric-sub" id="fin-count"></div></div>
-          <div class="metric"><div class="metric-label"><i class="dot owners"></i>Asset owners</div><div class="number" id="owner-net"></div><div class="metric-sub" id="owner-count"></div></div>
-          <div class="metric coverage"><div class="metric-label">Reviewed volume</div><div class="number" id="coverage"></div><div class="metric-sub" id="coverage-detail"></div><div class="coverage-line"><i id="coverage-fill"></i></div></div>
-        </div>
-        <p class="focus-note" id="alignment-note"></p>
-      </section>
-      <section class="panel trend" aria-labelledby="trend-title">
-        <div class="panel-head"><div><h2 id="trend-title">Daily net MWh</h2><p id="trend-period"></p></div>
-          <div class="segmented" role="group" aria-label="Trend period"><button data-window="30" aria-pressed="true">30D</button><button data-window="90" aria-pressed="false">90D</button><button data-window="365" aria-pressed="false">1Y</button></div></div>
-        <div class="legend"><span><i class="swatch financial"></i>Financial traders</span><span><i class="swatch owners"></i>Asset owners</span><span class="gap-key">Gap = no active book</span></div>
-        <div class="chart" id="chart"></div><div id="chart-tip" class="chart-tip" hidden></div>
-        <div class="history-nav"><label for="opposite-days">Opposite-side days <span id="opposite-count"></span></label><select id="opposite-days"></select></div>
-      </section>
-      <section class="panel breakdown" aria-labelledby="breakdown-title">
-        <div class="panel-head"><div><h2 id="breakdown-title">Participant types</h2><p>Energy bids bought and energy-only offers sold for the selected day.</p></div><span class="unit">MWh</span></div>
-        <details class="type-guide">
-          <summary>What do the participant types mean?</summary>
-          <p>ERCOT identifies the Qualified Scheduling Entity (QSE) that submitted each award. We group its book by the documented business of that entity. A QSE can buy and sell on the same day. Positive net MWh means it bought more than it sold.</p>
-          <dl>
-            <dt>Financial trader</dt><dd>Trades for its own account or specializes in virtual power trades. Wolfram Trading US is one example.</dd>
-            <dt>Asset owner</dt><dd>The named company owns generation. NRG Texas Power is one example. An energy-only award does not identify which plant ran.</dd>
-            <dt>Retail/load</dt><dd>Serves electricity demand for customers or its own operations. Buying in the day-ahead market can cover expected consumption.</dd>
-            <dt>Merchant/dealer</dt><dd>Buys, sells or markets wholesale power. A merchant such as Citadel Energy Marketing can handle physical supply and customer transactions.</dd>
-            <dt>Mixed/agent</dt><dd>Schedules for multiple decision-makers or manages a combined portfolio. Luminant Energy manages both generation and retail supply.</dd>
-            <dt>Unresolved</dt><dd>The available evidence does not establish a role for that QSE on the selected date. Its buys and sells still count.</dd>
-          </dl>
-          <p>Select a participant book to see the evidence. An award alone does not reveal its customer, counterparty or trading motive.</p>
-        </details>
-        <div class="table-wrap"><table class="metric-table"><thead><tr><th scope="col">Participant type</th><th scope="col">Active QSEs</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net</th></tr></thead><tbody id="type-rows"></tbody><tfoot id="type-total"></tfoot></table></div>
-      </section>
-      <section id="books-section" class="panel books" aria-labelledby="books-title">
-        <div class="panel-head"><div><h2 id="books-title">Participant books</h2><p>Select a QSE to inspect its registered name and classification evidence.</p></div><button type="button" id="book-download" class="download"><svg aria-hidden="true" class="icon"><use href="#ic-download"/></svg> Download CSV</button></div>
-        <div class="books-tools"><label class="searchbox"><span class="sr-only">Find a participant by name or code</span><input id="book-search" type="search" placeholder="Search name or QSE code"></label>
-          <label><span class="sr-only">Participant type</span><select id="book-type"></select></label>
-          <label><span class="sr-only">Position direction</span><select id="book-side"><option value="all">All sides</option><option value="buy">Net buyers</option><option value="sell">Net sellers</option><option value="flat">Active flat</option><option value="inactive">Zero awards</option></select></label>
-        </div>
-        <div class="table-wrap"><table class="book-table"><thead><tr><th scope="col">Registered participant / QSE</th><th scope="col">Type</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net MWh</th></tr></thead><tbody id="book-rows"></tbody></table></div>
-        <div class="book-footer"><span id="book-count"></span><button id="more-books" type="button" hidden>Show more</button></div>
-      </section>
+  <div class="topline pos-topline">
+    <div>
+      <div class="product-label">Market participants · CFTC &amp; ERCOT</div>
+      <h1>Participant positioning</h1>
+      <p class="intro" hidden><span id="period"></span></p>
+      <p class="intro" id="pos-subtitle">Near-live CFTC electricity futures positioning (~3-day lag) and retrospective ERCOT 60-day DAM awards.</p>
     </div>
   </div>
-  <section class="cftc-section" id="cftc-cot-panel" hidden aria-labelledby="cftc-cot-title">
-    <div class="cftc-topline">
+  <div class="pos-subtabs" id="pos-subtabs" role="tablist" aria-label="Participant positioning dataset">
+    <button type="button" class="pos-subtab" id="pos-tab-cftc" role="tab" data-pos-subtab="cftc" aria-selected="true" aria-controls="pos-pane-cftc">
+      <span class="pos-subtab-top">
+        <span class="pos-subtab-title"><strong>CFTC Futures</strong><span class="pos-subtab-lag fresh">~3d lag</span></span>
+        <span class="pos-subtab-meta" id="pos-tab-cftc-meta">Weekly COT</span>
+      </span>
+      <span class="pos-subtab-sub">Disaggregated ERCOT electricity futures · 3-Year Sentiment Index &amp; Desk Ledger</span>
+    </button>
+    <button type="button" class="pos-subtab" id="pos-tab-dam60" role="tab" data-pos-subtab="dam60" aria-selected="false" aria-controls="pos-pane-dam60">
+      <span class="pos-subtab-top">
+        <span class="pos-subtab-title"><strong>ERCOT 60-Day DAM</strong><span class="pos-subtab-lag">60d lag</span></span>
+        <span class="pos-subtab-meta" id="pos-tab-dam-meta">NP3-966-ER</span>
+      </span>
+      <span class="pos-subtab-sub">Named QSE day-ahead awards · Financial traders vs. Asset owners across 19 locations</span>
+    </button>
+  </div>
+  <div class="pos-pane" id="pos-pane-cftc" role="tabpanel" aria-labelledby="pos-tab-cftc">
+    <p id="cftc-cot-loading" class="pos-loading">Loading CFTC Disaggregated ERCOT Electricity Futures…</p>
+    <section class="cftc-section" id="cftc-cot-panel" hidden aria-labelledby="cftc-cot-title">
+      <div class="cftc-topline">
+        <div>
+          <div class="product-label" id="cftc-cot-kicker">Disaggregated ERCOT Electricity Positioning · ~3-day lag</div>
+          <h2 class="cftc-heading" id="cftc-cot-title">ERCOT Electricity Futures &amp; Sentiment Index</h2>
+          <p class="intro" id="cftc-cot-subtitle">Combined Speculators (NC = Managed Money + Other Reportables) · Price-Confirmed Crowding · Published Fridays 2:30 PM CT</p>
+        </div>
+        <div class="cftc-toolbar">
+          <div class="segmented" id="cftc-cot-quick" role="group" aria-label="Featured ERCOT futures contracts">
+            <button type="button" data-qcode="06439R" aria-pressed="true">North Peak</button>
+            <button type="button" data-qcode="0643IK" aria-pressed="false">North 7×8</button>
+            <button type="button" data-qcode="06439N" aria-pressed="false">Houston</button>
+            <button type="button" data-qcode="06439V" aria-pressed="false">West</button>
+            <button type="button" data-qcode="06439S" aria-pressed="false">South</button>
+          </div>
+          <div class="picker cftc-picker">
+            <label for="cftc-cot-contract" class="sr-only">All ERCOT contracts</label>
+            <div class="input-icon">
+              <svg aria-hidden="true" class="icon"><use href="#ic-hub"/></svg>
+              <select id="cftc-cot-contract" aria-label="Select CFTC ERCOT futures contract"></select>
+              <svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg>
+            </div>
+          </div>
+          <div class="segmented" id="cftc-cot-dataset" role="group" aria-label="CFTC dataset type">
+            <button type="button" data-ds="combined" aria-pressed="true">Fut + Opt</button>
+            <button type="button" data-ds="futures_only" aria-pressed="false">Futures</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="cftc-top-grid">
+        <div class="panel cftc-chart-card">
+          <div class="cftc-card-head">
+            <div>
+              <h3 class="cftc-card-title" id="cftc-chart-title">North RT Peak Disaggregated COT (% of Open Interest)</h3>
+              <p class="cftc-card-sub" id="cftc-chart-sub">Combined Speculators (MM + OTH) vs. Swap Dealers &amp; Physical Merchants (CFTC DISAGG)</p>
+            </div>
+            <div class="cftc-chart-actions">
+              <span class="cftc-oi-pill" id="cftc-oi-pill">—</span>
+              <div class="segmented" id="cftc-cot-span" role="group" aria-label="CFTC history window">
+                <button type="button" data-cspan="52" aria-pressed="false">1Y</button>
+                <button type="button" data-cspan="156" aria-pressed="true">3Y</button>
+                <button type="button" data-cspan="0" aria-pressed="false">All</button>
+              </div>
+            </div>
+          </div>
+          <div class="cftc-chart-section">
+            <div class="cftc-chart-head">
+              <div class="cftc-chart-legend">
+                <span><i class="swatch cftc-sw-nc"></i>Combined Spec (NC = MM + OTH)</span>
+                <span><i class="swatch cftc-sw-swap"></i>Swap Dealers (OTC Hedge)</span>
+                <span><i class="swatch cftc-sw-pm"></i>PMPU (Physical Merchants / Producers)</span>
+              </div>
+              <span id="cftc-chart-range" class="cftc-range-label"></span>
+            </div>
+            <div class="cftc-chart-stage">
+              <div class="cftc-chart-box" id="cftc-cot-chart"></div>
+              <div class="cftc-float-tip" id="cftc-cot-tip" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel cftc-sentiment-card" id="cftc-sentiment-card">
+          <div class="cftc-sent-head">
+            <h3 class="cftc-card-title">3-Year Normalized Speculative Sentiment Index</h3>
+            <p class="cftc-card-sub" id="cftc-sent-sub">Rolling 156-week percentile of combined NC net length (0.00 = max short)</p>
+          </div>
+          <div class="cftc-sent-hero">
+            <div>
+              <div class="cftc-sent-score" id="cftc-sent-score">—</div>
+              <div class="cftc-sent-meta" id="cftc-sent-meta">Report — · OI —</div>
+            </div>
+            <span class="cftc-regime-badge" id="cftc-sent-badge">—</span>
+          </div>
+          <div class="cftc-gauge-wrap">
+            <div class="cftc-gauge-track">
+              <div class="cftc-gauge-zone-short"></div>
+              <div class="cftc-gauge-zone-mid"></div>
+              <div class="cftc-gauge-zone-long"></div>
+              <div class="cftc-gauge-thumb" id="cftc-gauge-thumb" style="left:50%"></div>
+            </div>
+            <div class="cftc-gauge-labels">
+              <span>0.00 Max Short</span>
+              <span>0.50 Neutral</span>
+              <span>1.00 Max Long</span>
+            </div>
+          </div>
+          <div class="cftc-mini-grid" id="cftc-sent-grid">
+            <div class="cftc-mini-box">
+              <span class="cftc-mini-lbl">Normalized Hub Price NP (52w)</span>
+              <strong class="cftc-mini-val" id="cftc-val-np">—</strong>
+              <span class="cftc-mini-hint" id="cftc-hint-np">7-day DAM hub average</span>
+            </div>
+            <div class="cftc-mini-box">
+              <span class="cftc-mini-lbl">Crowding D_long / D_short</span>
+              <strong class="cftc-mini-val" id="cftc-val-crowd">—</strong>
+              <span class="cftc-mini-hint">Price-confirmed distance</span>
+            </div>
+            <div class="cftc-mini-box">
+              <span class="cftc-mini-lbl">Follow-the-Flow Regime</span>
+              <strong class="cftc-mini-val cftc-mini-regime" id="cftc-val-regime">—</strong>
+            </div>
+            <div class="cftc-mini-box">
+              <span class="cftc-mini-lbl">Reaction Score R(x)</span>
+              <strong class="cftc-mini-val" id="cftc-val-rx">—</strong>
+              <span class="cftc-mini-hint">Cubic crowd-adjusted score</span>
+            </div>
+          </div>
+          <div class="cftc-lag-notice" id="cftc-lag-notice">
+            <strong>Release Lag Notice (CFTC DISAGG):</strong> Positions reflect Tuesday close, published Friday 14:30 CT.
+          </div>
+        </div>
+      </div>
+
+      <div class="panel cftc-ledger-card">
+        <div class="cftc-card-head cftc-ledger-head">
+          <div>
+            <h3 class="cftc-card-title cftc-upper-title" id="cftc-ledger-title">NORTH RT PEAK PARTICIPANT POSITIONING LEDGER (FUTURES + OPTIONS EQUIVALENT)</h3>
+            <p class="cftc-card-sub" id="cftc-ledger-sub">CFTC DISAGG · Open Interest — · 4w NC Flow —</p>
+          </div>
+        </div>
+        <div class="table-wrap cftc-ledger-wrap">
+          <table class="cftc-ledger-table">
+            <thead>
+              <tr>
+                <th>Category</th>
+                <th>Long</th>
+                <th>Short</th>
+                <th>Net</th>
+                <th>% OI</th>
+                <th>WoW Δ</th>
+                <th>Structural ERCOT Desk Role</th>
+              </tr>
+            </thead>
+            <tbody id="cftc-ledger-rows"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel cftc-table-panel">
+        <div class="panel-head cftc-table-head">
+          <div>
+            <h3>All active ERCOT futures contracts</h3>
+            <p id="cftc-table-count">Select any contract to inspect its Sentiment Index, positioning curve, and desk ledger.</p>
+          </div>
+          <div class="segmented" id="cftc-cot-hubs" role="group" aria-label="Filter ERCOT contracts by hub">
+            <button type="button" data-chub="all" aria-pressed="true">All</button>
+            <button type="button" data-chub="HB_NORTH" aria-pressed="false">North</button>
+            <button type="button" data-chub="HB_HOUSTON" aria-pressed="false">Houston</button>
+            <button type="button" data-chub="HB_WEST" aria-pressed="false">West</button>
+            <button type="button" data-chub="HB_SOUTH" aria-pressed="false">South</button>
+          </div>
+        </div>
+        <div class="table-wrap cftc-table-scroll">
+          <table class="cftc-table">
+            <thead>
+              <tr>
+                <th>Contract</th>
+                <th>Open Interest</th>
+                <th>3Y Sentiment</th>
+                <th>Combined Spec (NC)</th>
+                <th>1w Δ</th>
+                <th>PMPU</th>
+                <th>Swap Dealers</th>
+                <th>Top-4 Conc (L/S)</th>
+              </tr>
+            </thead>
+            <tbody id="cftc-cot-table-rows"></tbody>
+          </table>
+        </div>
+        <p class="auction-note cftc-footnote" id="cftc-cot-note">Source: <a href="https://www.cftc.gov/dea/futures/electricity_sf.htm" target="_blank" rel="noopener noreferrer">U.S. CFTC Disaggregated Commitments of Traders — Electricity</a>. 3-Year Sentiment Index measures 156-week normalized Combined Speculator positioning (NC = MM + OTH) alongside 52-week ERCOT Hub DAM prices. Monthly contracts aggregate all active forward delivery months.</p>
+      </div>
+    </section>
+  </div>
+  <div class="pos-pane" id="pos-pane-dam60" role="tabpanel" aria-labelledby="pos-tab-dam60" hidden>
+    <div class="dam60-bar">
       <div>
-        <div class="product-label" id="cftc-cot-kicker">Disaggregated ERCOT Electricity Positioning · ~3-day lag</div>
-        <h2 class="cftc-heading" id="cftc-cot-title">ERCOT Electricity Futures &amp; Sentiment Index</h2>
-        <p class="intro" id="cftc-cot-subtitle">Combined Speculators (NC = Managed Money + Other Reportables) · Price-Confirmed Crowding · Published Fridays 2:30 PM CT</p>
+        <div class="product-label">ERCOT NP3-966-ER · Retrospective QSE Awards</div>
+        <h2 class="cftc-heading">60-Day DAM Participant Positioning</h2>
+        <p class="intro" id="freshness"></p>
       </div>
-      <div class="cftc-toolbar">
-        <div class="segmented" id="cftc-cot-quick" role="group" aria-label="Featured ERCOT futures contracts">
-          <button type="button" data-qcode="06439R" aria-pressed="true">North Peak</button>
-          <button type="button" data-qcode="0643IK" aria-pressed="false">North 7×8</button>
-          <button type="button" data-qcode="06439N" aria-pressed="false">Houston</button>
-          <button type="button" data-qcode="06439V" aria-pressed="false">West</button>
-          <button type="button" data-qcode="06439S" aria-pressed="false">South</button>
-        </div>
-        <div class="picker cftc-picker">
-          <label for="cftc-cot-contract" class="sr-only">All ERCOT contracts</label>
-          <div class="input-icon">
-            <svg aria-hidden="true" class="icon"><use href="#ic-hub"/></svg>
-            <select id="cftc-cot-contract" aria-label="Select CFTC ERCOT futures contract"></select>
-            <svg aria-hidden="true" class="icon"><use href="#ic-down"/></svg>
-          </div>
-        </div>
-        <div class="segmented" id="cftc-cot-dataset" role="group" aria-label="CFTC dataset type">
-          <button type="button" data-ds="combined" aria-pressed="true">Fut + Opt</button>
-          <button type="button" data-ds="futures_only" aria-pressed="false">Futures</button>
-        </div>
+      <div class="dam60-controls">
+        <div class="date-control"><label for="day-picker">Operating date <span>Central</span></label><div class="date-box">
+          <button class="step" id="day-prev" aria-label="Previous operating day" title="Previous operating day"><svg aria-hidden="true" class="icon"><use href="#ic-left"/></svg></button>
+          <input type="date" id="day-picker">
+          <button class="step" id="day-next" aria-label="Next operating day" title="Next operating day"><svg aria-hidden="true" class="icon"><use href="#ic-right"/></svg></button>
+        </div></div>
+        <button type="button" id="dam60-refresh" class="download dam60-refresh" hidden title="Reload latest 60-day DAM participant dataset">Refresh</button>
       </div>
     </div>
-
-    <div class="cftc-top-grid">
-      <div class="panel cftc-chart-card">
-        <div class="cftc-card-head">
-          <div>
-            <h3 class="cftc-card-title" id="cftc-chart-title">North RT Peak Disaggregated COT (% of Open Interest)</h3>
-            <p class="cftc-card-sub" id="cftc-chart-sub">Combined Speculators (MM + OTH) vs. Swap Dealers &amp; Physical Merchants (CFTC DISAGG)</p>
-          </div>
-          <div class="cftc-chart-actions">
-            <span class="cftc-oi-pill" id="cftc-oi-pill">—</span>
-            <div class="segmented" id="cftc-cot-span" role="group" aria-label="CFTC history window">
-              <button type="button" data-cspan="52" aria-pressed="false">1Y</button>
-              <button type="button" data-cspan="156" aria-pressed="true">3Y</button>
-              <button type="button" data-cspan="0" aria-pressed="false">All</button>
-            </div>
-          </div>
+    <p id="load-error" class="empty" hidden></p>
+    <section class="dam60-kpi-grid" id="dam60-kpi-grid" aria-label="60-day DAM summary metrics" hidden>
+      <article class="dam60-kpi-card">
+        <span class="dam60-kpi-label">Latest Disclosed Day</span>
+        <strong class="dam60-kpi-value" id="dam-kpi-latest">—</strong>
+        <span class="dam60-kpi-sub" id="dam-kpi-span">—</span>
+        <span class="dam60-kpi-meta" id="dam-kpi-lag">60-day ERCOT statutory lag · NP3-966-ER</span>
+      </article>
+      <article class="dam60-kpi-card">
+        <span class="dam60-kpi-label">Opposite-Side Locations</span>
+        <strong class="dam60-kpi-value" id="dam-kpi-opp">—</strong>
+        <span class="dam60-kpi-sub" id="dam-kpi-opp-sub">—</span>
+        <span class="dam60-kpi-meta" id="dam-kpi-opp-meta">Financial traders vs. Asset owners</span>
+      </article>
+      <article class="dam60-kpi-card">
+        <span class="dam60-kpi-label">Reviewed Volume</span>
+        <strong class="dam60-kpi-value" id="dam-kpi-cov">—</strong>
+        <span class="dam60-kpi-sub" id="dam-kpi-cov-sub">—</span>
+        <span class="dam60-kpi-meta" id="dam-kpi-cov-meta">—</span>
+      </article>
+      <article class="dam60-kpi-card">
+        <span class="dam60-kpi-label">60-Day Disclosure Watch</span>
+        <strong class="dam60-kpi-value accent" id="dam-kpi-watch">—</strong>
+        <span class="dam60-kpi-sub" id="dam-kpi-watch-sub">—</span>
+        <span class="dam60-kpi-meta" id="dam-kpi-watch-meta">Public ERCOT disclosure calendar</span>
+      </article>
+    </section>
+    <div class="workgrid" id="workgrid" hidden>
+      <aside class="panel overview" aria-label="Location overview">
+        <div class="aside-head"><div><h2>Locations</h2><p id="overview-count"></p></div>
+          <button id="overview-toggle" type="button" aria-expanded="false" aria-controls="overview-list">Choose location</button>
         </div>
-        <div class="cftc-chart-section">
-          <div class="cftc-chart-head">
-            <div class="cftc-chart-legend">
-              <span><i class="swatch cftc-sw-nc"></i>Combined Spec (NC = MM + OTH)</span>
-              <span><i class="swatch cftc-sw-swap"></i>Swap Dealers (OTC Hedge)</span>
-              <span><i class="swatch cftc-sw-pm"></i>PMPU (Physical Merchants / Producers)</span>
-            </div>
-            <span id="cftc-chart-range" class="cftc-range-label"></span>
-          </div>
-          <div class="cftc-chart-stage">
-            <div class="cftc-chart-box" id="cftc-cot-chart"></div>
-            <div class="cftc-float-tip" id="cftc-cot-tip" hidden></div>
-          </div>
+        <button id="matrix-open" class="matrix-open" type="button">All locations × participant types <span aria-hidden="true">↗</span></button>
+        <div id="overview-list"><label class="toggle"><input id="only-opposite" type="checkbox"><span>Opposite sides only</span></label>
+          <div class="rail-head"><span>Location</span><span>Financial</span><span>Owners</span></div>
+          <div id="points" class="point-list"></div>
+          <div class="rail-note"><span class="op-mark" aria-hidden="true">⇄</span> Opposite sides <span class="divider">·</span> Signed net MWh</div>
         </div>
-      </div>
-
-      <div class="panel cftc-sentiment-card" id="cftc-sentiment-card">
-        <div class="cftc-sent-head">
-          <h3 class="cftc-card-title">3-Year Normalized Speculative Sentiment Index</h3>
-          <p class="cftc-card-sub" id="cftc-sent-sub">Rolling 156-week percentile of combined NC net length (0.00 = max short)</p>
-        </div>
-        <div class="cftc-sent-hero">
-          <div>
-            <div class="cftc-sent-score" id="cftc-sent-score">—</div>
-            <div class="cftc-sent-meta" id="cftc-sent-meta">Report — · OI —</div>
+      </aside>
+      <div class="detail">
+        <section class="panel focus dark-panel" aria-labelledby="focus-title">
+          <div class="focus-top"><div><div class="point-id" id="point-identity"></div><h2 id="focus-title"></h2></div><span id="alignment" class="alignment"></span></div>
+          <div class="metrics">
+            <div class="metric"><div class="metric-label"><i class="dot financial"></i>Financial traders</div><div class="number" id="fin-net"></div><div class="metric-sub" id="fin-count"></div></div>
+            <div class="metric"><div class="metric-label"><i class="dot owners"></i>Asset owners</div><div class="number" id="owner-net"></div><div class="metric-sub" id="owner-count"></div></div>
+            <div class="metric coverage"><div class="metric-label">Reviewed volume</div><div class="number" id="coverage"></div><div class="metric-sub" id="coverage-detail"></div><div class="coverage-line"><i id="coverage-fill"></i></div></div>
           </div>
-          <span class="cftc-regime-badge" id="cftc-sent-badge">—</span>
-        </div>
-        <div class="cftc-gauge-wrap">
-          <div class="cftc-gauge-track">
-            <div class="cftc-gauge-zone-short"></div>
-            <div class="cftc-gauge-zone-mid"></div>
-            <div class="cftc-gauge-zone-long"></div>
-            <div class="cftc-gauge-thumb" id="cftc-gauge-thumb" style="left:50%"></div>
+          <p class="focus-note" id="alignment-note"></p>
+        </section>
+        <section class="panel trend" aria-labelledby="trend-title">
+          <div class="panel-head"><div><h2 id="trend-title">Daily net MWh</h2><p id="trend-period"></p></div>
+            <div class="segmented" role="group" aria-label="Trend period"><button data-window="30" aria-pressed="true">30D</button><button data-window="90" aria-pressed="false">90D</button><button data-window="365" aria-pressed="false">1Y</button></div></div>
+          <div class="legend"><span><i class="swatch financial"></i>Financial traders</span><span><i class="swatch owners"></i>Asset owners</span><span class="gap-key">Gap = no active book</span></div>
+          <div class="chart" id="chart"></div><div id="chart-tip" class="chart-tip" hidden></div>
+          <div class="history-nav"><label for="opposite-days">Opposite-side days <span id="opposite-count"></span></label><select id="opposite-days"></select></div>
+        </section>
+        <section class="panel breakdown" aria-labelledby="breakdown-title">
+          <div class="panel-head"><div><h2 id="breakdown-title">Participant types</h2><p>Energy bids bought and energy-only offers sold for the selected day.</p></div><span class="unit">MWh</span></div>
+          <details class="type-guide">
+            <summary>What do the participant types mean?</summary>
+            <p>ERCOT identifies the Qualified Scheduling Entity (QSE) that submitted each award. We group its book by the documented business of that entity. A QSE can buy and sell on the same day. Positive net MWh means it bought more than it sold.</p>
+            <dl>
+              <dt>Financial trader</dt><dd>Trades for its own account or specializes in virtual power trades. Wolfram Trading US is one example.</dd>
+              <dt>Asset owner</dt><dd>The named company owns generation. NRG Texas Power is one example. An energy-only award does not identify which plant ran.</dd>
+              <dt>Retail/load</dt><dd>Serves electricity demand for customers or its own operations. Buying in the day-ahead market can cover expected consumption.</dd>
+              <dt>Merchant/dealer</dt><dd>Buys, sells or markets wholesale power. A merchant such as Citadel Energy Marketing can handle physical supply and customer transactions.</dd>
+              <dt>Mixed/agent</dt><dd>Schedules for multiple decision-makers or manages a combined portfolio. Luminant Energy manages both generation and retail supply.</dd>
+              <dt>Unresolved</dt><dd>The available evidence does not establish a role for that QSE on the selected date. Its buys and sells still count.</dd>
+            </dl>
+            <p>Select a participant book to see the evidence. An award alone does not reveal its customer, counterparty or trading motive.</p>
+          </details>
+          <div class="table-wrap"><table class="metric-table"><thead><tr><th scope="col">Participant type</th><th scope="col">Active QSEs</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net</th></tr></thead><tbody id="type-rows"></tbody><tfoot id="type-total"></tfoot></table></div>
+        </section>
+        <section id="books-section" class="panel books" aria-labelledby="books-title">
+          <div class="panel-head"><div><h2 id="books-title">Participant books</h2><p>Select a QSE to inspect its registered name and classification evidence.</p></div><button type="button" id="book-download" class="download"><svg aria-hidden="true" class="icon"><use href="#ic-download"/></svg> Download CSV</button></div>
+          <div class="books-tools"><label class="searchbox"><span class="sr-only">Find a participant by name or code</span><input id="book-search" type="search" placeholder="Search name or QSE code"></label>
+            <label><span class="sr-only">Participant type</span><select id="book-type"></select></label>
+            <label><span class="sr-only">Position direction</span><select id="book-side"><option value="all">All sides</option><option value="buy">Net buyers</option><option value="sell">Net sellers</option><option value="flat">Active flat</option><option value="inactive">Zero awards</option></select></label>
           </div>
-          <div class="cftc-gauge-labels">
-            <span>0.00 Max Short</span>
-            <span>0.50 Neutral</span>
-            <span>1.00 Max Long</span>
-          </div>
-        </div>
-        <div class="cftc-mini-grid" id="cftc-sent-grid">
-          <div class="cftc-mini-box">
-            <span class="cftc-mini-lbl">Normalized Hub Price NP (52w)</span>
-            <strong class="cftc-mini-val" id="cftc-val-np">—</strong>
-            <span class="cftc-mini-hint" id="cftc-hint-np">7-day DAM hub average</span>
-          </div>
-          <div class="cftc-mini-box">
-            <span class="cftc-mini-lbl">Crowding D_long / D_short</span>
-            <strong class="cftc-mini-val" id="cftc-val-crowd">—</strong>
-            <span class="cftc-mini-hint">Price-confirmed distance</span>
-          </div>
-          <div class="cftc-mini-box">
-            <span class="cftc-mini-lbl">Follow-the-Flow Regime</span>
-            <strong class="cftc-mini-val cftc-mini-regime" id="cftc-val-regime">—</strong>
-          </div>
-          <div class="cftc-mini-box">
-            <span class="cftc-mini-lbl">Reaction Score R(x)</span>
-            <strong class="cftc-mini-val" id="cftc-val-rx">—</strong>
-            <span class="cftc-mini-hint">Cubic crowd-adjusted score</span>
-          </div>
-        </div>
-        <div class="cftc-lag-notice" id="cftc-lag-notice">
-          <strong>Release Lag Notice (CFTC DISAGG):</strong> Positions reflect Tuesday close, published Friday 14:30 CT.
-        </div>
-      </div>
-    </div>
-
-    <div class="panel cftc-ledger-card">
-      <div class="cftc-card-head cftc-ledger-head">
-        <div>
-          <h3 class="cftc-card-title cftc-upper-title" id="cftc-ledger-title">NORTH RT PEAK PARTICIPANT POSITIONING LEDGER (FUTURES + OPTIONS EQUIVALENT)</h3>
-          <p class="cftc-card-sub" id="cftc-ledger-sub">CFTC DISAGG · Open Interest — · 4w NC Flow —</p>
-        </div>
-      </div>
-      <div class="table-wrap cftc-ledger-wrap">
-        <table class="cftc-ledger-table">
-          <thead>
-            <tr>
-              <th>Category</th>
-              <th>Long</th>
-              <th>Short</th>
-              <th>Net</th>
-              <th>% OI</th>
-              <th>WoW Δ</th>
-              <th>Structural ERCOT Desk Role</th>
-            </tr>
-          </thead>
-          <tbody id="cftc-ledger-rows"></tbody>
-        </table>
+          <div class="table-wrap"><table class="book-table"><thead><tr><th scope="col">Registered participant / QSE</th><th scope="col">Type</th><th scope="col">Bought</th><th scope="col">Sold</th><th scope="col">Net MWh</th></tr></thead><tbody id="book-rows"></tbody></table></div>
+          <div class="book-footer"><span id="book-count"></span><button id="more-books" type="button" hidden>Show more</button></div>
+        </section>
       </div>
     </div>
-
-    <div class="panel cftc-table-panel">
-      <div class="panel-head cftc-table-head">
-        <div>
-          <h3>All active ERCOT futures contracts</h3>
-          <p id="cftc-table-count">Select any contract to inspect its Sentiment Index, positioning curve, and desk ledger.</p>
-        </div>
-        <div class="segmented" id="cftc-cot-hubs" role="group" aria-label="Filter ERCOT contracts by hub">
-          <button type="button" data-chub="all" aria-pressed="true">All</button>
-          <button type="button" data-chub="HB_NORTH" aria-pressed="false">North</button>
-          <button type="button" data-chub="HB_HOUSTON" aria-pressed="false">Houston</button>
-          <button type="button" data-chub="HB_WEST" aria-pressed="false">West</button>
-          <button type="button" data-chub="HB_SOUTH" aria-pressed="false">South</button>
-        </div>
-      </div>
-      <div class="table-wrap cftc-table-scroll">
-        <table class="cftc-table">
-          <thead>
-            <tr>
-              <th>Contract</th>
-              <th>Open Interest</th>
-              <th>3Y Sentiment</th>
-              <th>Combined Spec (NC)</th>
-              <th>1w Δ</th>
-              <th>PMPU</th>
-              <th>Swap Dealers</th>
-              <th>Top-4 Conc (L/S)</th>
-            </tr>
-          </thead>
-          <tbody id="cftc-cot-table-rows"></tbody>
-        </table>
-      </div>
-      <p class="auction-note cftc-footnote" id="cftc-cot-note">Source: <a href="https://www.cftc.gov/dea/futures/electricity_sf.htm" target="_blank" rel="noopener noreferrer">U.S. CFTC Disaggregated Commitments of Traders — Electricity</a>. 3-Year Sentiment Index measures 156-week normalized Combined Speculator positioning (NC = MM + OTH) alongside 52-week ERCOT Hub DAM prices. Monthly contracts aggregate all active forward delivery months.</p>
-    </div>
-  </section>
-  <footer class="source-foot">Source <a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP3-966-ER" target="_blank" rel="noopener noreferrer">ERCOT 60-Day DAM Disclosure Reports</a><span>Retrospective classification · Public award data</span></footer>
+    <footer class="source-foot">Source <a href="https://www.ercot.com/mp/data-products/data-product-details?id=NP3-966-ER" target="_blank" rel="noopener noreferrer">ERCOT 60-Day DAM Disclosure Reports</a><span>Retrospective classification · Public award data</span></footer>
+  </div>
 </main>
 
 <dialog id="info"><div class="dialog-head"><h2 id="info-heading"></h2><button type="button" id="info-close" aria-label="Close dialog">×</button></div><div class="dialog-body" id="info-body"></div></dialog>
 <noscript><p>ERCOT Trading System uses JavaScript to render public ERCOT market and simulation data.</p></noscript>
 <script>window.ERCOT_PUBLIC_SITE=true;window.ERCOT_SNAPSHOT=true;window.ERCOT_RT_BASE="./rt/";window.ERCOT_EXTRA_BASE="./extra/";</script>
-<script src="model-data.js?v=80c059891f"></script>
+<script src="model-data.js?v=4dc520bab8"></script>
 <script src="public-showcase.js?v=bed1df4690"></script>
 <script defer src="auction-meta.js?v=6ad6565551"></script>
 <script defer src="hourly-market.js?v=2a522030bf"></script>
 <script defer src="hourly-history.js?v=81c9f76ca9"></script>
 <script defer src="participant-data.js?v=68be180637"></script>
 <script defer src="cftc-cot-data.js?v=7a3460d4ae"></script>
-<script defer src="app.js?v=9c97fd9f6d"></script>
-<script defer src="auction-view.js?v=38251f47d6"></script>
-<script defer src="cftc-cot-view.js?v=065ff4fde6"></script>
+<script defer src="app.js?v=ed7a232ace"></script>
+<script defer src="auction-view.js?v=9b69f1881c"></script>
+<script defer src="cftc-cot-view.js?v=fa96cde477"></script>
 </body>
 </html>

@@ -153,6 +153,7 @@
       else btn.removeAttribute('aria-current');
     });
     if (model) window.dispatchEvent(new CustomEvent('ercot:model-tab-shown'));
+    if (positioning) window.dispatchEvent(new CustomEvent('ercot:positioning-tab-shown'));
     if (activeExtra) {
       window.dispatchEvent(new CustomEvent('ercot:extra-view-shown', { detail: { view } }));
     }

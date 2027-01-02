@@ -118,12 +118,30 @@
 
   function hydrateData(payload) {
     state.data = payload;
+    const loadingEl = $('cftc-cot-loading');
+    if (loadingEl) loadingEl.hidden = true;
     panel.hidden = false;
     const contracts = currentContracts();
     if (contracts.length && !contracts.some((c) => c.code === state.code)) {
       state.code = contracts[0].code;
     }
+    updateSubTabMeta(payload, contracts.length);
     render();
+  }
+
+  /**
+   * Update the Participant Positioning sub-tab badge with the latest CFTC report date
+   * and active ERCOT contract count once data is hydrated.
+   */
+  function updateSubTabMeta(payload, contractCount) {
+    const metaEl = $('pos-tab-cftc-meta');
+    if (!metaEl || !payload) return;
+    const shortFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    const dtLabel = payload.latest_report_date
+      ? shortFmt.format(new Date(`${payload.latest_report_date}T00:00:00Z`))
+      : 'Weekly COT';
+    const countLabel = contractCount ? ` · ${contractCount} contracts` : '';
+    metaEl.textContent = `${dtLabel}${countLabel}`;
   }
 
   let refreshBtnTimer = 0;
@@ -148,7 +166,12 @@
       hydrateData(await resp.json());
       ok = true;
     } catch {
-      // Preserve existing loaded panel if refresh fails; keep hidden only on initial failure.
+      // Preserve existing loaded panel if refresh fails; surface clear notice on initial failure.
+      const loadingEl = $('cftc-cot-loading');
+      if (!state.data && loadingEl) {
+        loadingEl.hidden = false;
+        loadingEl.textContent = 'CFTC ERCOT futures data is temporarily unavailable. Use ERCOT 60-Day DAM or retry later.';
+      }
     } finally {
       state.loading = false;
       if (refreshBtn) {
@@ -715,16 +738,29 @@
     else refreshBtn.addEventListener('click', () => loadData(true));
   }
 
+  /**
+   * Ensure CFTC COT data is loaded and the weekly SVG chart is sized to its visible container.
+   * Invoked on direct tab clicks, hash navigation, and sub-tab switches back to CFTC Futures.
+   */
+  function syncVisiblePanel() {
+    const pane = $('pos-pane-cftc');
+    if (pane && pane.hidden) return;
+    if (!state.data) loadData(false);
+    else requestAnimationFrame(() => renderChart(currentContract()));
+  }
+
   const posTab = $('position-tab');
   if (posTab) {
-    posTab.addEventListener('click', () => {
-      if (!state.data) loadData(false);
-      else requestAnimationFrame(() => renderChart(currentContract()));
-    });
+    posTab.addEventListener('click', syncVisiblePanel);
   }
+  window.addEventListener('ercot:positioning-tab-shown', syncVisiblePanel);
+  window.addEventListener('ercot:pos-subtab-changed', (evt) => {
+    if (evt.detail?.tab === 'cftc') syncVisiblePanel();
+  });
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
-    if (!state.data || panel.hidden) return;
+    const pane = $('pos-pane-cftc');
+    if (!state.data || panel.hidden || (pane && pane.hidden)) return;
     window.clearTimeout(resizeTimer);
     resizeTimer = window.setTimeout(() => renderChart(currentContract()), 120);
   });
@@ -733,6 +769,6 @@
     hydrateData(PUBLIC_DATA);
   } else {
     const ws = $('workspace');
-    if (ws && !ws.hidden) loadData(false);
+    if (ws && !ws.hidden) syncVisiblePanel();
   }
 })();
