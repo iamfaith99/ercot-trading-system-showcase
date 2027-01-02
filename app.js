@@ -104,21 +104,23 @@
   }
 
   /**
-   * Switch the active Participant Positioning sub-pane (`cftc` default vs. `dam60`).
-   * Updates ARIA tab attributes, toggles pane visibility, notifies CFTC view on switch,
-   * and triggers a clean chart redraw when the 60-Day DAM SVG becomes visible.
+   * Switch the active Participant Positioning sub-pane across every declared
+   * `[data-pos-subtab]` tab (e.g. `cftc` and `dam60` on Public, plus `clr2d` on Private Desk).
+   * Updates ARIA tab attributes, toggles controlled pane visibility, broadcasts the
+   * selection event, and triggers a clean chart redraw when the 60-Day DAM SVG becomes visible.
    */
   function setPosSubTab(nextTab) {
-    const target = nextTab === 'dam60' ? 'dam60' : 'cftc';
+    const buttons = Array.from(document.querySelectorAll('#pos-subtabs [data-pos-subtab]'));
+    const validTabs = buttons.map((btn) => btn.dataset.posSubtab).filter(Boolean);
+    const target = validTabs.includes(nextTab) ? nextTab : (validTabs[0] || 'cftc');
     subTabState.active = target;
-    const cftcPane = $('pos-pane-cftc');
-    const damPane = $('pos-pane-dam60');
-    if (cftcPane) cftcPane.hidden = target !== 'cftc';
-    if (damPane) damPane.hidden = target !== 'dam60';
-    document.querySelectorAll('#pos-subtabs [data-pos-subtab]').forEach((btn) => {
+    buttons.forEach((btn) => {
       const selected = btn.dataset.posSubtab === target;
       btn.setAttribute('aria-selected', String(selected));
       btn.tabIndex = selected ? 0 : -1;
+      const paneId = btn.getAttribute('aria-controls');
+      const pane = paneId ? $(paneId) : null;
+      if (pane) pane.hidden = !selected;
     });
     window.dispatchEvent(new CustomEvent('ercot:pos-subtab-changed', { detail: { tab: target } }));
     if (target === 'dam60' && typeof drawChartRef === 'function') {
